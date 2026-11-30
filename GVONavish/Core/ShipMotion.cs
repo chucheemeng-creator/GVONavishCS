@@ -54,6 +54,17 @@ public sealed class ShipMotion
     private int _lastRawX;
     private int _lastDeviationSide; // 上一個點往哪邊偏：-1 左、+1 右、0 沒偏
 
+    /// <summary>直接讀到的航向（小地圖的三角形）多久沒更新，就不再採用，改用座標推算的（毫秒）。</summary>
+    public long ObservedFreshMs { get; set; } = 2000;
+
+    /// <summary>直接讀到的航向（度）；跟上一次差不超過這麼多度時，兩次取平均，避免讀數在 2 度之間跳來跳去。</summary>
+    public double ObservedSmoothDegrees { get; set; } = 6;
+
+    // 直接讀到的航向（度，平滑後）和讀到的時間
+    private bool _hasObserved;
+    private double _observed;
+    private long _observedTime;
+
     /// <summary>目前的航向（長度 1 的向量；世界座標 Y 向下）。還不知道時是 0 向量。</summary>
     public Vec2 Heading { get; private set; }
 
@@ -79,6 +90,39 @@ public sealed class ShipMotion
         _lastRawX = p.X;
         _lastDeviationSide = 0;
         Heading = new Vec2(0, 0);
+        _hasObserved = false;
+    }
+
+    /// <summary>
+    /// 直接讀到航向（例如小地圖上船的三角形），立刻採用，不用等座標推算穩定。
+    /// 讀得到的期間（ObservedFreshMs 內）航向用這個；讀不到時回到座標推算的結果。
+    /// degrees：0 = 正北，90 = 正東，順時針。
+    /// </summary>
+    public void ObserveHeading(double degrees, long timeMs)
+    {
+        bool fresh = IsObservedFresh(timeMs);
+        double diff = ((degrees - _observed + 540) % 360) - 180; // −180 ～ 180
+        if (fresh && Math.Abs(diff) <= ObservedSmoothDegrees)
+        {
+            degrees = _observed + diff / 2; // 差不多的角度：取平均
+        }
+        _observed = ((degrees % 360) + 360) % 360;
+        _observedTime = timeMs;
+        _hasObserved = true;
+        ApplyObserved(timeMs);
+    }
+
+    private bool IsObservedFresh(long timeMs) => _hasObserved && timeMs - _observedTime <= ObservedFreshMs;
+
+    /// <summary>直接讀到的航向還新鮮的話，航向以它為準。</summary>
+    private void ApplyObserved(long timeMs)
+    {
+        if (!IsObservedFresh(timeMs))
+        {
+            return;
+        }
+        double rad = _observed * Math.PI / 180.0;
+        Heading = RoundToGameAngle(new Vec2(Math.Sin(rad), -Math.Cos(rad)));
     }
 
     /// <summary>加入新的座標。</summary>
@@ -153,6 +197,9 @@ public sealed class ShipMotion
             // 剛開始、資料還很少：先用起點到終點的方向，總比沒有好
             Heading = RoundToGameAngle(new Vec2(x - first.X, y - first.Y));
         }
+
+        // 4. 小地圖讀得到航向時，以它為準（座標推算在轉彎後要好幾秒才準，這個不用等）
+        ApplyObserved(timeMs);
     }
 
     /// <summary>

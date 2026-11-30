@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 小地圖上船的三角形的實際截圖（檔名是當時的航向），ShipTriangleReaderTests 用 -->
+    <None Include="TestData\**\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 引用主程式：seamask.bin 會跟著複製到測試的輸出資料夾 -->
     <ProjectReference Include="..\GVONavish\GVONavish.csproj" />
   </ItemGroup>
