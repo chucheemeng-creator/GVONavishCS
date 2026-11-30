@@ -676,14 +676,15 @@ public class MapView : Control
             text += $"　航向 {HeadingDegrees.Value:0}°";
         }
 
-        // 有規劃航線時，第二行說下一個航點在幾度、要轉幾度
+        // 有規劃航線時，航向後面加上「要往下一個航點轉幾度」，例如「(+5°)」：正的往右轉，負的往左轉
         string? courseText = Course is CourseHint course ? CourseText(course) : null;
 
         Size size = TextRenderer.MeasureText(g, text, Font);
         Size courseSize = courseText is null ? Size.Empty : TextRenderer.MeasureText(g, courseText, Font);
         const int margin = 6;
-        int boxW = Math.Max(size.Width, courseSize.Width) + 8;
-        int boxH = size.Height + courseSize.Height + 4;
+        const int gap = 4; // 航向和括號之間的空隙
+        int boxW = size.Width + (courseText is null ? 0 : gap + courseSize.Width) + 8;
+        int boxH = size.Height + 4;
         bool right = SpeedCorner == ScreenCorner.TopRight || SpeedCorner == ScreenCorner.BottomRight;
         bool bottom = SpeedCorner == ScreenCorner.BottomRight || SpeedCorner == ScreenCorner.BottomLeft;
         int x = right ? ClientSize.Width - boxW - margin : margin;
@@ -703,17 +704,15 @@ public class MapView : Control
                 : Math.Abs(Course!.Value.Turn) <= CourseHint.OnCourseDegrees ? Color.LightGreen
                 : Math.Abs(Course.Value.Turn) >= 20 ? Color.Orange
                 : Color.White;
-            TextRenderer.DrawText(g, courseText, Font, new Point(box.X + 4, box.Y + 2 + size.Height), color);
+            TextRenderer.DrawText(g, courseText, Font, new Point(box.X + 4 + size.Width + gap, box.Y + 2), color);
         }
     }
 
-    /// <summary>下一個航點的建議航向，例如「下一點 335°　右轉 5°」。</summary>
+    /// <summary>要轉幾度才會對準下一個航點，例如「(+5°)」往右轉 5 度、「(-12°)」往左轉 12 度；差 1 度以內是「(0°)」。</summary>
     private static string CourseText(CourseHint course)
     {
-        string target = course.IsLast ? "終點" : "下一點";
-        string turn = Math.Abs(course.Turn) <= CourseHint.OnCourseDegrees ? "航向正確"
-            : course.Turn > 0 ? $"右轉 {course.Turn}°" : $"左轉 {-course.Turn}°";
-        return $"{target} {course.Bearing}°　{turn}";
+        int turn = Math.Abs(course.Turn) <= CourseHint.OnCourseDegrees ? 0 : course.Turn;
+        return turn > 0 ? $"(+{turn}°)" : $"({turn}°)";
     }
 
     private void DrawMapTile(Graphics g, double tileX, double tileY, double tileW, double tileH)
