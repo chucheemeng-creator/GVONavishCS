@@ -86,24 +86,116 @@ public class ShipTriangleReaderTests
         }
     }
 
-    [Fact]
-    public void 只有一個很小的綠點_不當成三角形()
+    private const int Size = 41;
+
+    /// <summary>全部塗成海的顏色的 41 × 41 圖（BGRA）。</summary>
+    private static byte[] Sea()
     {
-        var (bytes, w, h, stride) = Load(Directory.GetFiles(Folder, "*.png").First());
-        // 把整張圖塗成海的顏色，只留 2 個綠色像素
+        byte[] bytes = new byte[Size * Size * 4];
         for (int i = 0; i < bytes.Length; i += 4)
         {
             bytes[i] = 100;
             bytes[i + 1] = 60;
             bytes[i + 2] = 30;
+            bytes[i + 3] = 255;
         }
-        foreach (int o in new[] { 20 * stride + 20 * 4, 20 * stride + 21 * 4 })
+        return bytes;
+    }
+
+    private static void Paint(byte[] bytes, int x, int y, int w, int h, byte b, byte g, byte r)
+    {
+        for (int py = y; py < y + h; py++)
         {
-            bytes[o] = 152;
-            bytes[o + 1] = 235;
-            bytes[o + 2] = 51;
+            for (int px = x; px < x + w; px++)
+            {
+                int o = (py * Size + px) * 4;
+                bytes[o] = b;
+                bytes[o + 1] = g;
+                bytes[o + 2] = r;
+            }
         }
-        Assert.False(ShipTriangleReader.TryRead(bytes, w, h, stride, out _));
+    }
+
+    /// <summary>實際截圖裡的綠色三角形，整個往右下平移 (dx, dy) 像素，背景換成海。</summary>
+    private static byte[] ShiftedTriangle(string name, int dx, int dy)
+    {
+        var (src, w, h, stride) = Load(Path.Combine(Folder, name));
+        byte[] bytes = Sea();
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int o = y * stride + x * 4;
+                if (src[o + 1] - src[o + 2] >= 100 && src[o + 1] - src[o] >= 40) // 夠綠的點
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < Size && ny < Size)
+                    {
+                        Array.Copy(src, o, bytes, (ny * Size + nx) * 4, 4);
+                    }
+                }
+            }
+        }
+        return bytes;
+    }
+
+    [Fact]
+    public void 只有一個很小的綠點_不當成三角形()
+    {
+        byte[] bytes = Sea();
+        Paint(bytes, 20, 20, 2, 1, 51, 235, 152); // 2 個像素
+        Assert.False(ShipTriangleReader.TryRead(bytes, Size, Size, Size * 4, out _));
+    }
+
+    [Fact]
+    public void 全部都是綠色_太大_不當成三角形()
+    {
+        byte[] bytes = Sea();
+        Paint(bytes, 0, 0, Size, Size, 51, 235, 152);
+        Assert.False(ShipTriangleReader.TryRead(bytes, Size, Size, Size * 4, out _));
+    }
+
+    [Fact]
+    public void 青色和亮藍色的方塊_不當成三角形()
+    {
+        // 綠和紅的差很大，但藍色比綠色還高（或差不多）
+        foreach ((byte b, byte g, byte r) in new[] { ((byte)255, (byte)200, (byte)0), ((byte)220, (byte)230, (byte)40) })
+        {
+            byte[] bytes = Sea();
+            Paint(bytes, 18, 18, 4, 4, b, g, r);
+            Assert.False(ShipTriangleReader.TryRead(bytes, Size, Size, Size * 4, out _));
+        }
+    }
+
+    [Fact]
+    public void 左右對稱的綠色方塊_沒有方向_不當成三角形()
+    {
+        byte[] bytes = Sea();
+        Paint(bytes, 18, 18, 4, 4, 152, 235, 51); // 顏色和三角形一樣、大小也差不多，但沒有尖端
+        Assert.False(ShipTriangleReader.TryRead(bytes, Size, Size, Size * 4, out _));
+    }
+
+    [Fact]
+    public void 三角形偏離中央一點_還是讀得到_偏太遠或貼邊就不讀()
+    {
+        // 位置有一兩個像素的誤差是正常的
+        byte[] near = ShiftedTriangle("70.png", 3, -2);
+        Assert.True(ShipTriangleReader.TryRead(near, Size, Size, Size * 4, out double degrees));
+        Assert.InRange(Math.Abs(Diff(degrees, 70)), 0.0, 5.0);
+
+        // 離中央超過 10 像素：是別的東西
+        Assert.False(ShipTriangleReader.TryRead(ShiftedTriangle("70.png", 12, 0), Size, Size, Size * 4, out _));
+        // 貼著截圖的邊緣（只露出一部分）
+        Assert.False(ShipTriangleReader.TryRead(ShiftedTriangle("70.png", 17, 0), Size, Size, Size * 4, out _));
+    }
+
+    [Fact]
+    public void 資料長度或步幅不對_回傳false_不會例外()
+    {
+        Assert.False(ShipTriangleReader.TryRead(null!, Size, Size, Size * 4, out _));
+        Assert.False(ShipTriangleReader.TryRead(new byte[100], Size, Size, Size * 4, out _)); // 陣列太短
+        Assert.False(ShipTriangleReader.TryRead(Sea(), Size, Size, Size * 4 - 4, out _)); // 步幅比一列還短
+        Assert.False(ShipTriangleReader.TryRead(Sea(), 0, Size, Size * 4, out _));
     }
 
     [Fact]

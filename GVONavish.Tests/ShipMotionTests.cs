@@ -149,4 +149,36 @@ public class ShipMotionTests
         _motion.Reset(new WorldPoint(9000, 1000), 100);
         Assert.Null(_motion.HeadingDegrees);
     }
+
+    [Fact]
+    public void 直接讀到的航向_負的角度和超過三百六十度_會換算成正確的方向()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(-90, 0); // = 270
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 270), 0.0, 1.0);
+        _motion.ObserveHeading(450, 5000); // = 90（隔很久，直接換）
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 90), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 直接讀到的航向_不是有限的數字_忽略()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(120, 0);
+        _motion.ObserveHeading(double.NaN, 500);
+        _motion.ObserveHeading(double.PositiveInfinity, 1000);
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 120), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 忘掉直接讀到的航向_回到座標推算的結果()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        Sail(90, 15); // 往東走十五秒
+        _motion.ObserveHeading(200, _time); // 小地圖說往南
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 200), 0.0, 1.0);
+        _motion.ClearObservedHeading();
+        Sail(90, 1); // 下一次更新
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 90), 0.0, 2.0);
+    }
 }

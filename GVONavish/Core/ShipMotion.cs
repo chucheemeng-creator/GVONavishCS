@@ -100,6 +100,11 @@ public sealed class ShipMotion
     /// </summary>
     public void ObserveHeading(double degrees, long timeMs)
     {
+        if (!double.IsFinite(degrees))
+        {
+            return;
+        }
+        degrees = ((degrees % 360) + 360) % 360; // 0 ≤ degrees < 360（負的角度也可以）
         bool fresh = IsObservedFresh(timeMs);
         double diff = ((degrees - _observed + 540) % 360) - 180; // −180 ～ 180
         if (fresh && Math.Abs(diff) <= ObservedSmoothDegrees)
@@ -110,6 +115,12 @@ public sealed class ShipMotion
         _observedTime = timeMs;
         _hasObserved = true;
         ApplyObserved(timeMs);
+    }
+
+    /// <summary>忘掉直接讀到的航向，回到座標推算的結果（例如使用者關掉「用小地圖讀航向」）。</summary>
+    public void ClearObservedHeading()
+    {
+        _hasObserved = false;
     }
 
     private bool IsObservedFresh(long timeMs) => _hasObserved && timeMs - _observedTime <= ObservedFreshMs;
