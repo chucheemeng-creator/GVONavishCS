@@ -85,6 +85,10 @@ public class MapView : Control
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public double? SpeedKnots { get; set; }
 
+    /// <summary>規劃航線上下一個航點的建議航向。null 表示沒有（沒有航線、已經到了、或還不知道航向）。</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public CourseHint? Course { get; set; }
+
     /// <summary>是否顯示航向線（從船往前延伸的線）。</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool ShowHeadingLine { get; set; } = true;
@@ -672,9 +676,14 @@ public class MapView : Control
             text += $"　航向 {HeadingDegrees.Value:0}°";
         }
 
+        // 有規劃航線時，航向後面加上「要往下一個航點轉幾度」，例如「(+5°)」：正的往右轉，負的往左轉
+        string? courseText = Course is CourseHint course ? CourseText(course) : null;
+
         Size size = TextRenderer.MeasureText(g, text, Font);
+        Size courseSize = courseText is null ? Size.Empty : TextRenderer.MeasureText(g, courseText, Font);
         const int margin = 6;
-        int boxW = size.Width + 8;
+        const int gap = 4; // 航向和括號之間的空隙
+        int boxW = size.Width + (courseText is null ? 0 : gap + courseSize.Width) + 8;
         int boxH = size.Height + 4;
         bool right = SpeedCorner == ScreenCorner.TopRight || SpeedCorner == ScreenCorner.BottomRight;
         bool bottom = SpeedCorner == ScreenCorner.BottomRight || SpeedCorner == ScreenCorner.BottomLeft;
@@ -686,7 +695,24 @@ public class MapView : Control
         {
             g.FillRectangle(bg, box);
         }
-        TextRenderer.DrawText(g, text, Font, new Point(box.X + 4, box.Y + 2), Stale ? Color.FromArgb(150, 150, 150) : Color.White);
+        Color gray = Color.FromArgb(150, 150, 150);
+        TextRenderer.DrawText(g, text, Font, new Point(box.X + 4, box.Y + 2), Stale ? gray : Color.White);
+        if (courseText is not null)
+        {
+            // 對準了是綠色，差很多（20 度以上）是橘色，其他是白色
+            Color color = Stale ? gray
+                : Math.Abs(Course!.Value.Turn) <= CourseHint.OnCourseDegrees ? Color.LightGreen
+                : Math.Abs(Course.Value.Turn) >= 20 ? Color.Orange
+                : Color.White;
+            TextRenderer.DrawText(g, courseText, Font, new Point(box.X + 4 + size.Width + gap, box.Y + 2), color);
+        }
+    }
+
+    /// <summary>要轉幾度才會對準下一個航點，例如「(+5°)」往右轉 5 度、「(-12°)」往左轉 12 度；差 1 度以內是「(0°)」。</summary>
+    private static string CourseText(CourseHint course)
+    {
+        int turn = Math.Abs(course.Turn) <= CourseHint.OnCourseDegrees ? 0 : course.Turn;
+        return turn > 0 ? $"(+{turn}°)" : $"({turn}°)";
     }
 
     private void DrawMapTile(Graphics g, double tileX, double tileY, double tileW, double tileH)

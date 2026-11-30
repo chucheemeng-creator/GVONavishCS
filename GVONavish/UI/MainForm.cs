@@ -655,8 +655,23 @@ public class MainForm : Form
 
         _mapView.Heading = _motion.Heading;
         _mapView.HeadingDegrees = _motion.HeadingDegrees;
+        _mapView.Course = MeasureCourse(p);
         _mapView.SpeedKnots = _speed.HasValue ? _speed.Knots : (double?)null;
         _mapView.SetShipPosition(p);
+    }
+
+    /// <summary>
+    /// 規劃航線上下一個航點的建議航向。沒有航線、不知道航向、已經到了終點時是 null。
+    /// 進度用上一次的進度判斷（來回經過同一片海時要靠它分辨），狀態列之後會用同樣的輸入算出同樣的進度。
+    /// </summary>
+    private CourseHint? MeasureCourse(WorldPoint ship)
+    {
+        if (_legs.Count == 0 || _motion.HeadingDegrees is not double heading
+            || RouteProgress.Measure(_legs, ship, _planAlong) is not RouteProgress progress)
+        {
+            return null;
+        }
+        return CourseHint.Measure(_legs, ship, progress.Along, heading);
     }
 
     private void ToggleHeadingLine()
@@ -1483,6 +1498,11 @@ public class MainForm : Form
         {
             _lblPlan.Visible = _legs.Count > 0;
             if (_legs.Count > 0) _lblPlan.Text = PlanStatusText();
+            else if (_mapView.Course is not null)
+            {
+                _mapView.Course = null; // 航線清掉了，建議航向也不要留著
+                _mapView.Invalidate();
+            }
         }
     }
 
