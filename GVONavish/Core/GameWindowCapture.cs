@@ -154,22 +154,31 @@ public sealed class GameWindowCapture : IDisposable
         => _window.CaptureRegion(fromRight, fromBottom, width, height);
 
     /// <summary>
-    /// 從小地圖上船的三角形讀航向（0 = 正北，90 = 正東，順時針）。呼叫前先 FindGameWindow，
-    /// 而且要接在 Capture 或 CaptureAndRead 後面（要用到那一次量到的顯示縮放）。
-    /// 顯示縮放不是 100%、截不到、或找不到三角形時回傳 false。
+    /// 從小地圖上船的三角形讀航向（0 = 正北，90 = 正東，順時針）。呼叫前先 FindGameWindow。
+    /// 顯示縮放不是 100%、被另一個遊戲視窗蓋住、截不到、或找不到三角形時回傳 false。
     /// </summary>
     public bool TryReadShipHeading(out double degrees)
     {
         degrees = 0;
-        if (IsScaled) // 放大模式的三角形位置和大小還沒有驗證過
+        // 現在才查視窗位置和顯示縮放（不依賴上一次截圖量到的值；視窗剛被拖到另一個螢幕時也不會用到過期的倍率）
+        if (!_window.TryGetClientArea(out Rectangle client, out double scale) || scale > 1.01)
+        {
+            // 放大模式的三角形位置和大小還沒有驗證過
+            return false;
+        }
+
+        int size = ShipTriangleReader.RegionSize;
+        // 區域的左上角距離右下角：中心的距離再加上半個區域
+        int fromRight = ShipTriangleReader.CenterFromRight + size / 2;
+        int fromBottom = ShipTriangleReader.CenterFromBottom + size / 2;
+        Rectangle region = new(client.Right - fromRight, client.Bottom - fromBottom, size, size);
+        // 多開時，這塊和座標那一塊不是同一個位置，要分別檢查有沒有被另一個遊戲視窗蓋住
+        if (IsCoveredByAnotherGameWindow(region))
         {
             return false;
         }
 
-        // 區域的左上角距離右下角：中心的距離再加上半個區域
-        int half = ShipTriangleReader.RegionSize / 2;
-        using Bitmap? bmp = _window.CaptureRegion(ShipTriangleReader.CenterFromRight + half,
-            ShipTriangleReader.CenterFromBottom + half, ShipTriangleReader.RegionSize, ShipTriangleReader.RegionSize);
+        using Bitmap? bmp = _window.CaptureRegion(fromRight, fromBottom, size, size);
         if (bmp is null)
         {
             return false;
@@ -196,7 +205,7 @@ public sealed class GameWindowCapture : IDisposable
     private WorldPoint? ReadTarget()
     {
         Bitmap? bmp = Capture();
-        if (bmp is null || IsCoveredByAnotherGameWindow())
+        if (bmp is null || IsCoveredByAnotherGameWindow(_lastCaptureRect))
         {
             return null;
         }
@@ -204,23 +213,26 @@ public sealed class GameWindowCapture : IDisposable
     }
 
     /// <summary>
-    /// 截圖的那塊是不是被「另一個」遊戲視窗蓋住（多開時視窗常疊在一起）。
+    /// 螢幕上的某一塊（r，螢幕像素）是不是被「另一個」遊戲視窗蓋住（多開時視窗常疊在一起）。
     /// 只在多開時檢查，而且只認遊戲視窗：被其他程式蓋住時，截到的不是數字，本來就讀不到。
-    /// 檢查左、中、右三個點。
+    /// 檢查中間一排的左、中、右，以及上、下各一個點（座標那一塊很扁，上下的點會落在同一排附近）。
     /// </summary>
-    private bool IsCoveredByAnotherGameWindow()
+    private bool IsCoveredByAnotherGameWindow(Rectangle r)
     {
         if (GameWindowCount < 2)
         {
             return false;
         }
         IntPtr target = _window.WindowHandle;
-        Rectangle r = _lastCaptureRect;
-        int midY = r.Top + r.Height / 2;
-        int[] xs = [r.Left + 1, r.Left + r.Width / 2, r.Right - 2];
-        foreach (int x in xs)
+        int midX = r.Left + r.Width / 2, midY = r.Top + r.Height / 2;
+        Point[] points =
+        [
+            new(r.Left + 1, midY), new(midX, midY), new(r.Right - 2, midY),
+            new(midX, r.Top + 1), new(midX, r.Bottom - 2),
+        ];
+        foreach (Point point in points)
         {
-            IntPtr top = GameWindow.TopLevelWindowAt(new Point(x, midY));
+            IntPtr top = GameWindow.TopLevelWindowAt(point);
             if (top != target && GameWindow.IsGameWindow(top, WindowClassName))
             {
                 return true;

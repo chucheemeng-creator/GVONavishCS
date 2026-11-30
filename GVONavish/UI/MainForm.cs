@@ -669,6 +669,10 @@ public class MainForm : Form
     private void ToggleMinimapHeading()
     {
         _miMinimapHeading.Checked = !_miMinimapHeading.Checked;
+        if (!_miMinimapHeading.Checked)
+        {
+            _motion.ClearObservedHeading(); // 不要再沿用最後一次小地圖讀到的航向
+        }
     }
 
     private void ToggleSpeed()
