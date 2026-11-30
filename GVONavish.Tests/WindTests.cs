@@ -182,6 +182,10 @@ public class WindTests : IDisposable
         Assert.InRange(wind.DirectionAt(14500, 2700, Season.Summer)!.Value, 45.0, 135.0);
         Assert.InRange(wind.DirectionAt(14500, 2700, Season.Winter)!.Value, 45.0, 135.0);
 
+        // 東亞西部：夏季往東北吹；冬季往西南吹（中文地圖畫成 150 度是錯的，英文地圖和遊戲實測都是西南）
+        Assert.InRange(wind.DirectionAt(5407, 4018, Season.Summer)!.Value, 0.0, 67.5);
+        Assert.InRange(wind.DirectionAt(5407, 4018, Season.Winter)!.Value, 202.5, 247.5);
+
         // 地中海、黑海、伊比利半島外海：地圖上沒有標風向，不處理
         Assert.Null(wind.DirectionAt(400, 3200, Season.Summer));     // 地中海中部
         Assert.Null(wind.DirectionAt(1500, 2900, Season.Winter));    // 黑海
