@@ -154,6 +154,31 @@ public sealed class GameWindowCapture : IDisposable
         => _window.CaptureRegion(fromRight, fromBottom, width, height);
 
     /// <summary>
+    /// 從小地圖上船的三角形讀航向（0 = 正北，90 = 正東，順時針）。呼叫前先 FindGameWindow，
+    /// 而且要接在 Capture 或 CaptureAndRead 後面（要用到那一次量到的顯示縮放）。
+    /// 顯示縮放不是 100%、截不到、或找不到三角形時回傳 false。
+    /// </summary>
+    public bool TryReadShipHeading(out double degrees)
+    {
+        degrees = 0;
+        if (IsScaled) // 放大模式的三角形位置和大小還沒有驗證過
+        {
+            return false;
+        }
+
+        // 區域的左上角距離右下角：中心的距離再加上半個區域
+        int half = ShipTriangleReader.RegionSize / 2;
+        using Bitmap? bmp = _window.CaptureRegion(ShipTriangleReader.CenterFromRight + half,
+            ShipTriangleReader.CenterFromBottom + half, ShipTriangleReader.RegionSize, ShipTriangleReader.RegionSize);
+        if (bmp is null)
+        {
+            return false;
+        }
+        byte[] bytes = GetPixelBytes(bmp, out int stride);
+        return ShipTriangleReader.TryRead(bytes, bmp.Width, bmp.Height, stride, out degrees);
+    }
+
+    /// <summary>
     /// 截圖並讀座標，同時管理多開時的鎖定。成功時回傳座標，失敗回傳 null。
     /// 呼叫前先呼叫 FindGameWindow 決定要讀哪一個視窗。
     /// </summary>

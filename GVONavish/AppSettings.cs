@@ -27,6 +27,9 @@ public class AppSettings
     /// <summary>是否顯示航向線。</summary>
     public bool ShowHeadingLine { get; set; } = true;
 
+    /// <summary>是否用小地圖上船的三角形直接讀航向（讀不到時用座標推算）。</summary>
+    public bool UseMinimapHeading { get; set; } = true;
+
     /// <summary>是否顯示船速。</summary>
     public bool ShowSpeed { get; set; } = true;
 

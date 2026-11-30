@@ -86,4 +86,67 @@ public class ShipMotionTests
         Sail(60, 4, speed: 0);
         Assert.Equal(before, _motion.HeadingDegrees!.Value);
     }
+
+    [Fact]
+    public void 直接讀到航向_立刻採用_不用等座標推算()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(72, 0);
+        Assert.NotNull(_motion.HeadingDegrees);
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 72), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 直接讀到航向_和座標推算不同時_以直接讀到的為準()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        double observed = 200; // 船其實在往南走，座標推算的是往東走
+        for (int i = 0; i < 10; i++)
+        {
+            _time += 500;
+            _x += 1.5;
+            _motion.Update(new WorldPoint((int)Math.Round(_x), 3000), _time);
+            _motion.ObserveHeading(observed, _time);
+        }
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, observed), 0.0, 2.0);
+    }
+
+    [Fact]
+    public void 直接讀到的航向_讀數差一兩度時取平均_差很多時直接換()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(100, 0);
+        _motion.ObserveHeading(104, 500); // 差 4 度：取平均，約 102
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 102), 0.0, 1.0);
+        _motion.ObserveHeading(180, 1000); // 差很多（轉彎）：直接換
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 180), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 直接讀到的航向_跨過正北_平均不會繞一圈()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(358, 0);
+        _motion.ObserveHeading(2, 500);
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 0), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 直接讀到的航向_太久沒更新_回到座標推算的結果()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(200, 0); // 往南
+        // 之後三角形讀不到了，船實際往東走十五秒
+        Sail(90, 15);
+        Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 90), 0.0, 2.0);
+    }
+
+    [Fact]
+    public void 重設後_直接讀到的航向不再沿用()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(200, 0);
+        _motion.Reset(new WorldPoint(9000, 1000), 100);
+        Assert.Null(_motion.HeadingDegrees);
+    }
 }

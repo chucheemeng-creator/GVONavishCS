@@ -79,6 +79,7 @@ public class MainForm : Form
     private ToolStripMenuItem _miFollow = null!;
     private ToolStripMenuItem _miTopMost = null!;
     private ToolStripMenuItem _miHeadingLine = null!;
+    private ToolStripMenuItem _miMinimapHeading = null!;
     private ToolStripMenuItem _miSpeed = null!;
     private ToolStripMenuItem _miSpeedCorner = null!;
     private ToolStripMenuItem _miSeason = null!;
@@ -220,6 +221,7 @@ public class MainForm : Form
         _miFollow = new ToolStripMenuItem("地圖跟隨船隻", null, (s, e) => _mapView.FollowShip = !_mapView.FollowShip) { ShortcutKeyDisplayString = "空白鍵" };
         _miTopMost = new ToolStripMenuItem("視窗置頂", null, (s, e) => ToggleTopMost()) { ShortcutKeyDisplayString = "F1" };
         _miHeadingLine = new ToolStripMenuItem("顯示航向線", null, (s, e) => ToggleHeadingLine());
+        _miMinimapHeading = new ToolStripMenuItem("用小地圖讀航向", null, (s, e) => ToggleMinimapHeading());
         _miSpeed = new ToolStripMenuItem("顯示船速", null, (s, e) => ToggleSpeed());
         _miSpeedCorner = new ToolStripMenuItem("船速位置");
         AddCornerItem("右上", ScreenCorner.TopRight);
@@ -256,7 +258,7 @@ public class MainForm : Form
         [
             _miFollow, _miTopMost,
             new ToolStripSeparator(),
-            _miHeadingLine, _miSpeed, _miSpeedCorner,
+            _miHeadingLine, _miMinimapHeading, _miSpeed, _miSpeedCorner,
             new ToolStripSeparator(),
             _miPlanHere, miPlan, _miSeason, _miPlanSave, _miPlanUndo, _miPlanClear, _miMarkerClear,
             new ToolStripSeparator(),
@@ -310,6 +312,7 @@ public class MainForm : Form
         _mapView.ViewScale = _settings.Scale;
         _mapView.ShowHeadingLine = _settings.ShowHeadingLine;
         _miHeadingLine.Checked = _settings.ShowHeadingLine;
+        _miMinimapHeading.Checked = _settings.UseMinimapHeading;
         _mapView.ShowSpeed = _settings.ShowSpeed;
         _miSpeed.Checked = _settings.ShowSpeed;
         _mapView.ShowRoutes = _settings.ShowRoutes;
@@ -640,6 +643,12 @@ public class MainForm : Form
             _motion.Update(p, now);
         }
 
+        // 小地圖上船的三角形有讀到航向，就直接用（不用等座標推算穩定）；讀不到時還是用座標推算的
+        if (_miMinimapHeading.Checked && _capture.TryReadShipHeading(out double triangleDegrees))
+        {
+            _motion.ObserveHeading(triangleDegrees, now);
+        }
+
         _speed.Update(p, now);
         _routes.AddPoint(p);
         _lastReadTime = now;
@@ -655,6 +664,11 @@ public class MainForm : Form
         _mapView.ShowHeadingLine = !_mapView.ShowHeadingLine;
         _miHeadingLine.Checked = _mapView.ShowHeadingLine;
         _mapView.Invalidate();
+    }
+
+    private void ToggleMinimapHeading()
+    {
+        _miMinimapHeading.Checked = !_miMinimapHeading.Checked;
     }
 
     private void ToggleSpeed()
@@ -986,6 +1000,7 @@ public class MainForm : Form
             _settings.FollowShip = _mapView.FollowShip;
             _settings.Scale = _mapView.ViewScale;
             _settings.ShowHeadingLine = _mapView.ShowHeadingLine;
+            _settings.UseMinimapHeading = _miMinimapHeading.Checked;
             _settings.ShowSpeed = _mapView.ShowSpeed;
             _settings.ShowRoutes = _mapView.ShowRoutes;
             _settings.Season = _season;
