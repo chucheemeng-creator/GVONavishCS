@@ -1,7 +1,8 @@
 // ShipTriangleReaderTests.cs
 // 小地圖上船的三角形 → 航向。用實際的遊戲截圖（41 × 41，三角形在中間）：
-// 檔名是當時的航向（座標推算、穩定後的值，本身有 ±2 度的誤差）；有兩張 260 度，第二張叫 260-2。
+// 檔名是當時的航向（座標推算、穩定後的值，本身有 ±2 度的誤差）；同一個航向有幾張時，後面加 -2、-3（例如 260 和 260-2）。
 // 截圖來自 800 × 600 和 1280 × 720、顯示縮放 100% 的遊戲視窗。
+// 三張 132（132、132-2、132-3）的正確答案是用航跡線量到的（132.0、132.3、132.7 度），比座標推算的準。
 
 using System;
 using System.Drawing;
@@ -40,7 +41,7 @@ public class ShipTriangleReaderTests
     private static int LabelOf(string file) => int.Parse(Path.GetFileNameWithoutExtension(file).Split('-')[0]);
 
     [Fact]
-    public void 實際截圖_每一張都讀得到_誤差不超過五度()
+    public void 實際截圖_每一張都讀得到_誤差不超過三度()
     {
         string[] files = Directory.GetFiles(Folder, "*.png");
         Assert.True(files.Length >= 30, "測試截圖不見了：" + Folder);
@@ -50,12 +51,12 @@ public class ShipTriangleReaderTests
             var (bytes, w, h, stride) = Load(file);
             Assert.True(ShipTriangleReader.TryRead(bytes, w, h, stride, out double degrees), Path.GetFileName(file) + " 讀不到三角形");
             double error = Diff(degrees, LabelOf(file));
-            Assert.True(Math.Abs(error) <= 5, $"{Path.GetFileName(file)}：讀到 {degrees:F1} 度，誤差 {error:F1} 度");
+            Assert.True(Math.Abs(error) <= 3, $"{Path.GetFileName(file)}：讀到 {degrees:F1} 度，誤差 {error:F1} 度");
         }
     }
 
     [Fact]
-    public void 實際截圖_整體誤差的均方根在三度以內()
+    public void 實際截圖_整體誤差的均方根在一點二度以內()
     {
         double sum = 0;
         string[] files = Directory.GetFiles(Folder, "*.png");
@@ -65,7 +66,19 @@ public class ShipTriangleReaderTests
             Assert.True(ShipTriangleReader.TryRead(bytes, w, h, stride, out double degrees));
             sum += Math.Pow(Diff(degrees, LabelOf(file)), 2);
         }
-        Assert.True(Math.Sqrt(sum / files.Length) <= 3.0);
+        Assert.True(Math.Sqrt(sum / files.Length) <= 1.2);
+    }
+
+    [Theory]
+    [InlineData("132.png")]
+    [InlineData("132-2.png")]
+    [InlineData("132-3.png")]
+    public void 航跡量到一百三十二度的三張_誤差在一度以內(string file)
+    {
+        // 正確答案是航跡線的方向（132.0、132.3、132.7 度）；只靠尖端的方向猜會差 1 ～ 4 度，整個形狀比對可以到 0.5 度以內
+        var (bytes, w, h, stride) = Load(Path.Combine(Folder, file));
+        Assert.True(ShipTriangleReader.TryRead(bytes, w, h, stride, out double degrees));
+        Assert.InRange(Math.Abs(Diff(degrees, 132.3)), 0.0, 1.0);
     }
 
     [Fact]
