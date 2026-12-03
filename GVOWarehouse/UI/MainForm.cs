@@ -204,6 +204,7 @@ public sealed class MainForm : Form
         recordButtons.Controls.Add(MakeButton("修改名稱…", (_, _) => EditName()));
         recordButtons.Controls.Add(MakeButton("填數量…", (_, _) => EditCount()));
         recordButtons.Controls.Add(MakeButton("填物品數…", (_, _) => EditItemCount()));
+        recordButtons.Controls.Add(MakeButton("填賬號…", (_, _) => EditAccount()));
         recordButtons.Controls.Add(MakeButton("先存起來", (_, _) => SaveSession(manual: true)));
         recordButtons.Controls.Add(MakeButton("重新開始", (_, _) => RestartSession()));
         recordButtons.Controls.Add(MakeButton("存下遊戲畫面", (_, _) => SaveScreenshot()));
@@ -217,7 +218,7 @@ public sealed class MainForm : Form
         FlowLayoutPanel searchBar = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = false };
         searchBar.Controls.Add(new Label { Text = "找：", AutoSize = true, Margin = new Padding(0, 6, 0, 0) });
         _txtSearch.Width = 200;
-        _txtSearch.PlaceholderText = "物品名稱、類別（空白分開多個詞）";
+        _txtSearch.PlaceholderText = "物品名稱、類別、賬號（空白分開多個詞）";
         _txtSearch.TextChanged += (_, _) => RefreshResults();
         searchBar.Controls.Add(_txtSearch);
         searchBar.Controls.Add(new Label { Text = "角色：", AutoSize = true, Margin = new Padding(12, 6, 0, 0) });
@@ -227,7 +228,7 @@ public sealed class MainForm : Form
         searchBar.Controls.Add(_cboFilter);
         searchBar.Controls.Add(MakeButton("刪除這個角色的記錄", (_, _) => DeleteCharacter()));
 
-        SetupList(_results, ("物品", 180), ("數量", 60), ("角色", 110), ("類別", 110), ("記錄時間", 130));
+        SetupList(_results, ("物品", 170), ("數量", 55), ("角色", 100), ("賬號", 100), ("類別", 100), ("記錄時間", 125));
         _lblResults.Dock = DockStyle.Bottom;
         _lblResults.Height = 24;
         _lblResults.TextAlign = ContentAlignment.MiddleLeft;
@@ -643,7 +644,8 @@ public sealed class MainForm : Form
         {
             return "";
         }
-        string head = _session.Character + (_session.ItemCount is int n ? $"：{n}/{_session.Capacity}" : "");
+        string account = _data.AccountOf(_session.Character);
+        string head = _session.Character + (account == "" ? "" : $"（賬號 {account}）") + (_session.ItemCount is int n ? $"：{n}/{_session.Capacity}" : "");
         if (_panelUnread && _session.SelectedIndex is int selected)
         {
             return $"{head}：右邊的物品名稱讀不出來（第 {selected + 1} 格，已經選好了）：請按下面的「修改名稱…」填一次，之後就認得了。";
@@ -788,6 +790,31 @@ public sealed class MainForm : Form
         }
         RefreshSlots();
         SaveStores(force: true);
+    }
+
+    private void EditAccount()
+    {
+        if (_session is null)
+        {
+            SetStatus("先選一個角色。");
+            return;
+        }
+        string? text = Prompt($"「{_session.Character}」登入的賬號（一個賬號可以有好幾個角色；空白＝清掉）：", _data.AccountOf(_session.Character));
+        if (text is null)
+        {
+            return;
+        }
+        _data.SetAccount(_session.Character, text);
+        try
+        {
+            _data.Save(DataPath);
+            SetStatus(text.Trim() == "" ? $"清掉了 {_session.Character} 的賬號。" : $"記下了：{_session.Character} 的賬號是 {text.Trim()}。");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetStatus("存檔失敗：" + ex.Message);
+        }
+        RefreshSlots();
     }
 
     private void EditItemCount()
@@ -938,6 +965,7 @@ public sealed class MainForm : Form
                     h.Name,
                     h.Count.ToString(CultureInfo.InvariantCulture),
                     h.Character,
+                    h.Account,
                     h.Category,
                     h.Updated.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
                 ]));

@@ -41,7 +41,7 @@ public sealed class CharacterInventory
 }
 
 /// <summary>搜尋結果的一列。</summary>
-public sealed record SearchHit(string Character, string Name, string Category, int Count, int Slots, DateTime Updated);
+public sealed record SearchHit(string Character, string Name, string Category, int Count, int Slots, DateTime Updated, string Account = "");
 
 public sealed class WarehouseData
 {
@@ -53,6 +53,26 @@ public sealed class WarehouseData
 
     public List<CharacterInventory> Characters { get; set; } = [];
 
+    /// <summary>角色 → 登入的賬號（一個賬號可以有好幾個角色）。賬號是使用者自己填的，遊戲畫面上看不到。</summary>
+    public Dictionary<string, string> Accounts { get; set; } = [];
+
+    /// <summary>這個角色登入的賬號；還沒填時是空字串。</summary>
+    public string AccountOf(string character) => Accounts.TryGetValue(character, out string? account) ? account : "";
+
+    /// <summary>記下這個角色登入的賬號（空白的話清掉）。</summary>
+    public void SetAccount(string character, string? account)
+    {
+        account = (account ?? "").Trim();
+        if (account == "")
+        {
+            Accounts.Remove(character);
+        }
+        else
+        {
+            Accounts[character] = account;
+        }
+    }
+
     /// <summary>換掉（或新增）這個角色的清單。</summary>
     public void Put(CharacterInventory inventory)
     {
@@ -61,12 +81,16 @@ public sealed class WarehouseData
         Characters.Sort((a, b) => string.CompareOrdinal(a.Character, b.Character));
     }
 
-    public bool Remove(string character) => Characters.RemoveAll(c => c.Character == character) > 0;
+    public bool Remove(string character)
+    {
+        bool removed = Characters.RemoveAll(c => c.Character == character) > 0;
+        return Accounts.Remove(character) || removed;
+    }
 
     public CharacterInventory? Find(string character) => Characters.Find(c => c.Character == character);
 
     /// <summary>
-    /// 搜尋：query 用空白分開的每個詞都要出現在物品名稱、類別或角色名稱裡（不分大小寫）。
+    /// 搜尋：query 用空白分開的每個詞都要出現在物品名稱、類別、角色名稱或賬號裡（不分大小寫）。
     /// query 是空的時列出全部。character 不是 null 時只找這個角色。
     /// </summary>
     public List<SearchHit> Search(string? query, string? character = null)
@@ -79,13 +103,15 @@ public sealed class WarehouseData
             {
                 continue;
             }
+            string account = AccountOf(inv.Character);
             foreach (StoredItem item in inv.Items)
             {
                 if (terms.All(t => item.Name.Contains(t, StringComparison.OrdinalIgnoreCase)
                                    || item.Category.Contains(t, StringComparison.OrdinalIgnoreCase)
-                                   || inv.Character.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                                   || inv.Character.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                   || account.Contains(t, StringComparison.OrdinalIgnoreCase)))
                 {
-                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated));
+                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated, account));
                 }
             }
         }
@@ -101,6 +127,8 @@ public sealed class WarehouseData
         }
         WarehouseData data = JsonSerializer.Deserialize<WarehouseData>(File.ReadAllText(path), JsonOptions) ?? new WarehouseData();
         data.Characters.RemoveAll(c => c is null || string.IsNullOrWhiteSpace(c.Character));
+        data.Accounts = (data.Accounts ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
+            .ToDictionary(p => p.Key, p => p.Value.Trim());
         foreach (CharacterInventory c in data.Characters)
         {
             c.Items ??= [];

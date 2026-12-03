@@ -400,4 +400,38 @@ public class SessionTests
         }
         Assert.Equal(54, session.Slots(book).Count);
     }
+
+    [Fact]
+    public void 賬號_一個賬號可以有好幾個角色_搜尋找得到()
+    {
+        WarehouseData data = new();
+        data.Put(new CharacterInventory { Character = "朱朱一", Items = [new StoredItem { Name = "高級紅寶石", Count = 7, Slots = 1 }] });
+        data.Put(new CharacterInventory { Character = "朱朱二", Items = [new StoredItem { Name = "高級紅寶石", Count = 3, Slots = 1 }] });
+        data.Put(new CharacterInventory { Character = "朱朱三", Items = [new StoredItem { Name = "高級紅寶石", Count = 1, Slots = 1 }] });
+        data.SetAccount("朱朱一", " chu1003 ");
+        data.SetAccount("朱朱二", "chu1003");
+        Assert.Equal("chu1003", data.AccountOf("朱朱一"));
+        Assert.Equal("", data.AccountOf("朱朱三"));
+
+        var hits = data.Search("chu1003");
+        Assert.Equal(["朱朱一", "朱朱二"], hits.Select(h => h.Character));
+        Assert.All(hits, h => Assert.Equal("chu1003", h.Account));
+
+        // 存檔再讀回來；清掉賬號、刪除角色
+        string path = Path.Combine(Path.GetTempPath(), "wh-" + Guid.NewGuid() + ".json");
+        try
+        {
+            data.Save(path);
+            WarehouseData loaded = WarehouseData.Load(path);
+            Assert.Equal("chu1003", loaded.AccountOf("朱朱二"));
+            loaded.SetAccount("朱朱二", "");
+            Assert.Equal("", loaded.AccountOf("朱朱二"));
+            Assert.True(loaded.Remove("朱朱一"));
+            Assert.Equal("", loaded.AccountOf("朱朱一"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }
