@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- 不依賴 Windows 的部分（找持有物品視窗、讀名稱和數量、記住圖示、存檔、搜尋）：Linux、macOS 也能編譯、跑測試 -->
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>GVOWarehouse.Core</AssemblyName>
     <RootNamespace>GVOWarehouse</RootNamespace>

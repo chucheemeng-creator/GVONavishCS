@@ -64,6 +64,7 @@ public sealed class IconBook
     /// </summary>
     public IconEntry Learn(IconImage icon, ItemName name)
     {
+        name = name with { Name = NameCleaner.Clean(name.Name) };
         IconEntry? entry = _entries.Find(e => e.Icon.SameAs(icon));
         if (entry is null)
         {
@@ -158,8 +159,24 @@ public sealed class IconBook
                 continue;
             }
             IconEntry entry = new(s.Id, icon);
-            entry.Names.AddRange((s.Names ?? []).Where(n => n is not null && !string.IsNullOrWhiteSpace(n.Name))
-                .Select(n => new ItemName(n.Name, n.Category ?? "")));
+            // 以前存的名稱，頭尾可能有多讀出來的符號：清掉，變成一樣的名稱合併
+            foreach (ItemName n in (s.Names ?? []).Where(n => n is not null && NameCleaner.Clean(n.Name) != ""))
+            {
+                string clean = NameCleaner.Clean(n.Name);
+                int same = entry.Names.FindIndex(e => e.Name == clean);
+                if (same < 0)
+                {
+                    entry.Names.Add(new ItemName(clean, n.Category ?? ""));
+                }
+                else if (entry.Names[same].Category == "" && !string.IsNullOrEmpty(n.Category))
+                {
+                    entry.Names[same] = new ItemName(clean, n.Category);
+                }
+                if (clean != n.Name || same >= 0)
+                {
+                    book.Dirty = true;
+                }
+            }
             book._entries.Add(entry);
             book._nextId = Math.Max(book._nextId, s.Id + 1);
         }

@@ -314,4 +314,18 @@ public class SessionTests
         Assert.Equal((54, 54), session.EstimatedSlots);
         Assert.Equal(54, session.Slots(book).Count);
     }
+
+    [Fact]
+    public void 文字辨識多讀的符號_不會讓同一個圖示變成兩個名稱()
+    {
+        Assert.Equal("祭祀用短劍", NameCleaner.Clean("|祭祀用短劍"));
+        Assert.Equal("祭祀用短劍", NameCleaner.Clean(" 祭祀用短劍。 "));
+        Assert.Equal("造船設計圖(一)", NameCleaner.Clean("造船設計圖(一)"));
+
+        IconBook book = new();
+        IconImage icon = Read("inventory-top.png").Slots[0].Icon;
+        book.Learn(icon, new ItemName("|祭祀用短劍", "武器道具"));
+        book.Learn(icon, new ItemName("祭祀用短劍", "武器道具"));
+        Assert.Equal(["祭祀用短劍"], book.Entries.Single().Names.Select(n => n.Name));
+    }
 }

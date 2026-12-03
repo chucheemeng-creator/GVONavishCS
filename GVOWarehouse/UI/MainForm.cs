@@ -626,7 +626,7 @@ public sealed class MainForm : Form
         SlotStatus.Done => "",
         SlotStatus.NotSeen => "還沒看到（捲下去）",
         SlotStatus.NewIcon => "沒看過：在遊戲裡點一下這一格",
-        SlotStatus.SharedIcon => $"同一個圖示有 {s.CandidateCount} 種：在遊戲裡點一下這一格",
+        SlotStatus.SharedIcon => $"同一個圖示記著 {s.CandidateCount} 種（{string.Join("、", (s.Candidates ?? []).Select(n => n.Name))}）：在遊戲裡點一下這一格",
         SlotStatus.UnknownCount => "數量讀不出來：按兩下填數量",
         _ => "",
     };

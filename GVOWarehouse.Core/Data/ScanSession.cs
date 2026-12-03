@@ -37,7 +37,7 @@ public enum SlotStatus
 }
 
 /// <summary>介面上顯示的一格。</summary>
-public sealed record SlotInfo(int Index, ItemName? Name, int? Count, SlotStatus Status, int CandidateCount);
+public sealed record SlotInfo(int Index, ItemName? Name, int? Count, SlotStatus Status, int CandidateCount, IReadOnlyList<ItemName>? Candidates = null);
 
 public sealed partial class ScanSession(string character)
 {
@@ -264,7 +264,7 @@ public sealed partial class ScanSession(string character)
         SlotStatus status = name is null ? (entry is null || entry.Names.Count == 0 ? SlotStatus.NewIcon : SlotStatus.SharedIcon)
             : count is null ? SlotStatus.UnknownCount
             : SlotStatus.Done;
-        return new SlotInfo(index, name, count, status, entry?.Names.Count ?? 0);
+        return new SlotInfo(index, name, count, status, entry?.Names.Count ?? 0, entry?.Names);
     }
 
     // 圖示比對比較花時間：記下結果，圖示記錄有變時才重新比對

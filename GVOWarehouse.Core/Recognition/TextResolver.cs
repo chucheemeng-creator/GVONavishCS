@@ -186,7 +186,7 @@ public sealed class TextResolver
     /// </summary>
     public void Teach(TextCells text, string value, bool confirmed)
     {
-        value = value.Trim();
+        value = NameCleaner.Clean(value);
         if (value == "")
         {
             return;
@@ -223,9 +223,14 @@ public sealed class TextResolver
                 Dictionary<string, string>? saved = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path), JsonOptions);
                 foreach ((string key, string value) in saved ?? [])
                 {
-                    if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                    string clean = NameCleaner.Clean(value); // 以前存的，頭尾可能有多讀出來的符號
+                    if (!string.IsNullOrWhiteSpace(key) && clean != "")
                     {
-                        resolver._known[key] = value;
+                        resolver._known[key] = clean;
+                        if (clean != value)
+                        {
+                            resolver.Dirty = true;
+                        }
                     }
                 }
             }
