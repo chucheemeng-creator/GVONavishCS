@@ -328,4 +328,24 @@ public class SessionTests
         book.Learn(icon, new ItemName("祭祀用短劍", "武器道具"));
         Assert.Equal(["祭祀用短劍"], book.Entries.Single().Names.Select(n => n.Name));
     }
+
+    [Fact]
+    public void 讀到一半的名稱刪掉_確認後只留下對的()
+    {
+        IconBook book = new();
+        IconImage icon = Read("inventory-top.png").Slots[0].Icon;
+        book.Learn(icon, new ItemName("交叉髮", "頭部裝備物"));
+        book.Learn(icon, new ItemName(",交叉髮簪", "頭部裝備物"));
+        Assert.Equal(["交叉髮簪"], book.Entries.Single().Names.Select(n => n.Name));
+        book.Learn(icon, new ItemName("交叉髮髻", "頭部裝備物"));
+        Assert.Equal(2, book.Entries.Single().Names.Count);
+        book.KeepOnly(book.Entries.Single(), new ItemName("交叉髮簪", "頭部裝備物"));
+        Assert.Equal(["交叉髮簪"], book.Entries.Single().Names.Select(n => n.Name));
+
+        // 設計圖(二) 是不同的物品，不能刪
+        IconImage other = Read("inventory-top.png").Slots[1].Icon;
+        book.Learn(other, new ItemName("造船設計圖", "消耗物品"));
+        book.Learn(other, new ItemName("造船設計圖(二)", "消耗物品"));
+        Assert.Equal(2, book.Entries.Last().Names.Count);
+    }
 }

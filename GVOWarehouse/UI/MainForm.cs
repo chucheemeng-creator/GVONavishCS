@@ -731,6 +731,15 @@ public sealed class MainForm : Form
                 _icons.Learn(panelIcon, picked);
             }
         }
+        // 這個圖示記著好幾個名稱：問使用者是不是真的有好幾個物品共用，不是的話其他的是讀錯的，刪掉
+        if (_session.EntryFor(index, _icons) is IconEntry shared && shared.Names.Count > 1
+            && MessageBox.Show(this,
+                $"這個圖示記著 {shared.Names.Count} 個名稱：{string.Join("、", shared.Names.Select(n => n.Name))}。\n\n"
+                + $"是不是「{picked.Name}」才對、其他的都是文字辨識讀錯的？\n（選「否」表示它們是不同的物品、剛好用同一個圖示。）",
+                "圖示的名稱", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+        {
+            _icons.KeepOnly(shared, picked);
+        }
         ItemName? old = _session.SetName(index, picked, _icons);
         // 說明欄的那一行字之前讀成舊的名稱：記住的文字一起改（下次說明欄顯示同一個物品就讀對）
         if (old is not null && old.Name != name.Trim() && _cellsByName.Remove(old.Name, out TextCells? cells))

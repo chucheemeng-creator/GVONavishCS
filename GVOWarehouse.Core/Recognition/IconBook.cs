@@ -83,7 +83,31 @@ public sealed class IconBook
             entry.Names[same] = name; // 類別之前讀不到、或讀錯了
             Changed();
         }
+        if (DropTruncated(entry))
+        {
+            Changed();
+        }
         return entry;
+    }
+
+    /// <summary>
+    /// 文字辨識讀到一半就停的名稱（例如「交叉髮」「商特製品」）是同一個圖示另一個名稱的開頭：刪掉。
+    /// 後面接著括號、數字的不算（例如「設計圖」和「設計圖(二)」是不同的物品）。
+    /// 有刪東西時回傳 true。
+    /// </summary>
+    internal static bool DropTruncated(IconEntry entry)
+    {
+        int removed = entry.Names.RemoveAll(n => entry.Names.Any(o => o.Name.Length > n.Name.Length && o.Name.StartsWith(n.Name, StringComparison.Ordinal)
+            && !"(（0123456789一二三四五六七八九十".Contains(o.Name[n.Name.Length])));
+        return removed > 0;
+    }
+
+    /// <summary>使用者確認這個圖示只有 keep 這個名稱，其他的是文字辨識讀錯的：刪掉。</summary>
+    public void KeepOnly(IconEntry entry, ItemName keep)
+    {
+        entry.Names.Clear();
+        entry.Names.Add(keep);
+        Changed();
     }
 
     /// <summary>格子上的圖示（可能蓋著禁止符號、數量）是哪一個記過的圖示；沒記過時回傳 null。</summary>
@@ -176,6 +200,10 @@ public sealed class IconBook
                 {
                     book.Dirty = true;
                 }
+            }
+            if (DropTruncated(entry))
+            {
+                book.Dirty = true;
             }
             book._entries.Add(entry);
             book._nextId = Math.Max(book._nextId, s.Id + 1);

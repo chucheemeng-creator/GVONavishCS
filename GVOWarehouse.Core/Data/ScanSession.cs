@@ -310,6 +310,10 @@ public sealed partial class ScanSession(string character)
         return old;
     }
 
+    /// <summary>第 index 格的圖示在圖示記錄裡的記錄（沒看過、沒記過時是 null）。</summary>
+    public IconEntry? EntryFor(int index, IconBook book)
+        => _slots.TryGetValue(index, out SlotState? state) ? EntryOf(state, book) : null;
+
     /// <summary>使用者填了第 index 格的數量（讀不出來的時候）。</summary>
     public void SetCount(int index, int count)
     {
