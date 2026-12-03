@@ -47,25 +47,94 @@ public class SessionTests
         session.Apply(Read("inventory-top.png"), "44/50", Tarhan, book);
         session.Apply(Read("inventory-bottom.png"), "44/50", Tarhan, book);
 
-        Assert.Equal(4, session.FirstVisibleRow);
+        // 這個背包有 44 個物品、另外 5 個不算在物品數裡的（船隻所有權證）：49 格 ＝ 10 列，捲到最下面是第 5 列起
+        Assert.Equal(10, session.TotalRows);
+        Assert.Equal(5, session.FirstVisibleRow);
         Assert.Null(session.SelectedIndex); // 選取的那一格捲出畫面了
-        Assert.Equal(Enumerable.Range(20, 24), session.VisibleIndexes.Order());
+        Assert.Equal(Enumerable.Range(25, 24), session.VisibleIndexes.Order());
         var slots = session.Slots(book);
-        // 第 36 格（從 0 算）是 179 個的那一格：數量讀得出來，名稱還不知道
-        Assert.Equal(179, slots[36].Count);
-        Assert.Equal(SlotStatus.NewIcon, slots[36].Status);
+        Assert.Equal(49, slots.Count);
+        // 第 41 格（從 0 算）是 179 個的那一格：數量讀得出來，名稱還不知道
+        Assert.Equal(179, slots[41].Count);
+        Assert.Equal(SlotStatus.NewIcon, slots[41].Status);
         // 說明欄是塔罕因、但它不在畫面上：不會被當成別的格子
         Assert.DoesNotContain(slots.Skip(1), s => s.Name == Tarhan);
     }
 
     [Fact]
-    public void 不知道物品數時_捲軸可以捲的畫面先不記()
+    public void 不知道物品數時_捲軸很長就先不記()
     {
         IconBook book = new();
         ScanSession session = new("朱朱三");
-        session.Apply(Read("inventory-bottom.png"), null, null, book);
+        // 拉桿很短（總共超過 12 列）、又讀不到物品數：算不準第幾格
+        InventoryView view = new()
+        {
+            Origin = (98, 99),
+            Slots = Read("inventory-bottom.png").Slots,
+            Thumb = (100, 40),
+        };
+        session.Apply(view, null, null, book);
         Assert.True(session.WaitingForItemCount);
         Assert.Empty(session.Slots(book));
+        // 讀到物品數就可以了
+        session.Apply(view, "44/50", null, book);
+        Assert.False(session.WaitingForItemCount);
+    }
+
+    [Fact]
+    public void 第二十一和二十二格是念珠_點一次兩格都認得()
+    {
+        IconBook book = new();
+        ScanSession session = new("小朱千");
+        ItemName rosary = new("艾蓮娜的念珠十字架項鍊", "飾品");
+        session.Apply(Read("alt-bag-top.png"), "25/50", rosary, book);
+        var slots = session.Slots(book);
+        Assert.Equal(20, session.SelectedIndex);
+        Assert.Equal(rosary, slots[20].Name);
+        Assert.Equal(rosary, slots[21].Name); // 同一個圖示
+        Assert.Equal(1, slots[20].Count);
+    }
+
+    [Fact]
+    public void 船隻所有權證不算在物品數裡_還是會記錄()
+    {
+        IconBook book = new();
+        ScanSession session = new("小朱千");
+        ItemName rosary = new("艾蓮娜的念珠十字架項鍊", "飾品");
+        ItemName deed = new("探險用輕木帆船", "船隻所有權證");
+        session.Apply(Read("alt-bag-top.png"), "25/50", rosary, book);
+        Assert.Equal(25, session.Slots(book).Count);
+        Assert.False(session.IsComplete(book)); // 最後一列還沒看過
+
+        session.Apply(Read("alt-bag-bottom.png"), "25/50", deed, book);
+        Assert.Equal(6, session.TotalRows);
+        Assert.Equal(1, session.FirstVisibleRow);
+        Assert.Equal(25, session.SelectedIndex);
+        var slots = session.Slots(book);
+        Assert.Equal(26, slots.Count);
+        Assert.Equal(deed, slots[25].Name);
+        Assert.Equal(1, slots[25].Count);
+
+        CharacterInventory inv = session.ToInventory(book, new DateTime(2026, 12, 3));
+        Assert.Equal(25, inv.ItemCount); // 物品數還是畫面上寫的 25
+        StoredItem stored = inv.Items.Single(i => i.Name == "探險用輕木帆船");
+        Assert.Equal("船隻所有權證", stored.Category);
+        Assert.Equal(1, stored.Count);
+    }
+
+    [Fact]
+    public void 物品賣掉後_最後一列之後的舊記錄清掉()
+    {
+        IconBook book = new();
+        ScanSession session = new("小朱千");
+        ItemName deed = new("探險用輕木帆船", "船隻所有權證");
+        session.Apply(Read("alt-bag-top.png"), "25/50", null, book);
+        session.Apply(Read("alt-bag-bottom.png"), "25/50", deed, book);
+        Assert.Equal(26, session.Slots(book).Count);
+        // 所有權證沒有了：物品只有一頁（沒有捲軸），不再有第 26 格
+        InventoryView onePage = new() { Origin = (100, 99), Slots = Read("alt-bag-top.png").Slots, Thumb = null };
+        session.Apply(onePage, "25/50", null, book);
+        Assert.Equal(25, session.Slots(book).Count);
     }
 
     [Fact]

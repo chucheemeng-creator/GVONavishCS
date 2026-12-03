@@ -132,8 +132,11 @@ public class ScreenTests
         Assert.NotNull(bottom.Thumb);
         Assert.Equal(0, top.Thumb!.Value.Top);
         Assert.InRange(bottom.Thumb!.Value.Top + bottom.Thumb.Value.Length, InventoryLayout.TrackLength - 2, InventoryLayout.TrackLength);
-        Assert.Equal(0, InventoryLayout.FirstVisibleRow(top.Thumb, 44));
-        Assert.Equal(4, InventoryLayout.FirstVisibleRow(bottom.Thumb, 44));
+        // 總列數從拉桿的長度算：這個背包有 44 個物品，另外 5 個不算在物品數裡的（船隻所有權證），共 49 格 ＝ 10 列
+        Assert.Equal(10, InventoryLayout.TotalRows(top.Thumb, null));
+        Assert.Equal(10, InventoryLayout.TotalRows(bottom.Thumb, 44));
+        Assert.Equal(0, InventoryLayout.FirstVisibleRow(top.Thumb, 10));
+        Assert.Equal(5, InventoryLayout.FirstVisibleRow(bottom.Thumb, 10));
     }
 
     [Fact]
@@ -148,5 +151,50 @@ public class ScreenTests
         Assert.Equal((44, 50), ScanSession.ParseCapacity("44 / 50"));
         Assert.Null(ScanSession.ParseCapacity("4450"));
         Assert.Null(ScanSession.ParseCapacity("60/50"));
+    }
+
+    // ── 明亮的圖示蓋到灰框、船隻所有權證（不算在物品數裡）：alt-bag-top / alt-bag-bottom ──
+    // alt-bag-top.png     25/50，選取第 21 格（艾蓮娜的念珠十字架項鍊）
+    // alt-bag-bottom.png  捲到最下面：多一列，只有一格「探險用輕木帆船」（船隻所有權證，不算在 25 裡），選取它
+
+    [Fact]
+    public void 白色的圖示蓋到灰框_格子還是找得到()
+    {
+        InventoryView top = Read("alt-bag-top.png");
+        Assert.Equal(25, top.Slots.Count);
+        Assert.Contains(top.Slots, s => s.Row == 4 && s.Column == 0 && s.Selected);
+        Assert.Contains(top.Slots, s => s.Row == 4 && s.Column == 1);
+        // 倒數第二列的兩個念珠（第 21、22 格，念珠是白色的）
+        InventoryView bottom = Read("alt-bag-bottom.png");
+        Assert.Equal(21, bottom.Slots.Count);
+        Assert.Contains(bottom.Slots, s => s.Row == 3 && s.Column == 0);
+        Assert.Contains(bottom.Slots, s => s.Row == 3 && s.Column == 1);
+    }
+
+    [Fact]
+    public void 長的名稱和類別也讀得出來()
+    {
+        TextResolver resolver = new(Glyphs);
+        InventoryView top = Read("alt-bag-top.png");
+        Assert.Equal("艾蓮娜的念珠十字架項鍊", resolver.Resolve(top.PanelName));
+        Assert.Equal("飾品", resolver.Resolve(top.PanelCategory));
+        InventoryView bottom = Read("alt-bag-bottom.png");
+        Assert.Equal("探險用輕木帆船", resolver.Resolve(bottom.PanelName));
+        // 「隻」「證」字形表還沒有：讀不出來（由文字辨識讀，讀到的記起來）
+        Assert.Null(resolver.Resolve(bottom.PanelCategory));
+        resolver.Teach(bottom.PanelCategory!, "船隻所有權證", confirmed: false);
+        Assert.Equal("船隻所有權證", resolver.Resolve(bottom.PanelCategory));
+    }
+
+    [Fact]
+    public void 多一列_總列數從拉桿算()
+    {
+        InventoryView top = Read("alt-bag-top.png");
+        InventoryView bottom = Read("alt-bag-bottom.png");
+        // 25 個物品是 5 列，但有一個不算在物品數裡的，所以是 6 列
+        Assert.Equal(6, InventoryLayout.TotalRows(top.Thumb, 25));
+        Assert.Equal(6, InventoryLayout.TotalRows(bottom.Thumb, 25));
+        Assert.Equal(0, InventoryLayout.FirstVisibleRow(top.Thumb, 6));
+        Assert.Equal(1, InventoryLayout.FirstVisibleRow(bottom.Thumb, 6));
     }
 }

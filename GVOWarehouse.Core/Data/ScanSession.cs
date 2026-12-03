@@ -62,6 +62,12 @@ public sealed partial class ScanSession(string character)
     /// <summary>目前畫面上第一個看得到的是第幾列。</summary>
     public int FirstVisibleRow { get; private set; }
 
+    /// <summary>總共幾列（用捲軸算；船隻所有權證不算在物品數裡，所以不能只用物品數算）。</summary>
+    public int TotalRows { get; private set; }
+
+    // 最後一列看過了（不然不知道最後一列有沒有不算在物品數裡的物品）
+    private bool _lastRowSeen;
+
     /// <summary>上一次讀到的畫面上，選取中的是第幾格（0 起算；看不到時是 null）。</summary>
     public int? SelectedIndex { get; private set; }
 
@@ -69,7 +75,7 @@ public sealed partial class ScanSession(string character)
     public IReadOnlyCollection<int> VisibleIndexes { get; private set; } = [];
 
     /// <summary>
-    /// 捲軸可以捲、但還不知道物品數（「44/50」還沒讀出來）：不知道畫面上是第幾格，這次的畫面先不記。
+    /// 捲軸太長（超過 12 列）、但還不知道物品數（「44/50」還沒讀出來）：算不準畫面上是第幾格，這次的畫面先不記。
     /// </summary>
     public bool WaitingForItemCount { get; private set; }
 
@@ -99,10 +105,6 @@ public sealed partial class ScanSession(string character)
         {
             ItemCount = items;
             Capacity = capacity;
-            foreach (int extra in _slots.Keys.Where(k => k >= items).ToList())
-            {
-                _slots.Remove(extra);
-            }
         }
 
         if (view.PanelIcon is not null && panel is not null)
@@ -110,7 +112,7 @@ public sealed partial class ScanSession(string character)
             book.Learn(view.PanelIcon, panel);
         }
 
-        WaitingForItemCount = view.Thumb is not null && ItemCount is null;
+        WaitingForItemCount = !InventoryLayout.TotalRowsReliable(view.Thumb, ItemCount);
         if (WaitingForItemCount)
         {
             VisibleIndexes = [];
@@ -118,16 +120,18 @@ public sealed partial class ScanSession(string character)
             return;
         }
 
-        FirstVisibleRow = InventoryLayout.FirstVisibleRow(view.Thumb, ItemCount);
+        int totalRows = InventoryLayout.TotalRows(view.Thumb, ItemCount);
+        if (totalRows != TotalRows)
+        {
+            TotalRows = totalRows;
+            _lastRowSeen = false;
+        }
+        FirstVisibleRow = InventoryLayout.FirstVisibleRow(view.Thumb, totalRows);
         List<int> visible = [];
         SelectedIndex = null;
         foreach (VisibleSlot slot in view.Slots)
         {
             int index = (FirstVisibleRow + slot.Row) * InventoryLayout.Columns + slot.Column;
-            if (ItemCount is int n && index >= n)
-            {
-                continue;
-            }
             visible.Add(index);
             if (!_slots.TryGetValue(index, out SlotState? state) || !state.Icon.SameAs(slot.Icon))
             {
@@ -146,12 +150,31 @@ public sealed partial class ScanSession(string character)
             }
         }
         VisibleIndexes = visible;
+
+        // 看得到最後一列時：最後一個物品之後的格子是之前的記錄（物品賣掉了），清掉
+        if (FirstVisibleRow + InventoryLayout.VisibleRows >= TotalRows)
+        {
+            if (visible.Count > 0)
+            {
+                int last = visible.Max();
+                foreach (int stale in _slots.Keys.Where(k => k > last).ToList())
+                {
+                    _slots.Remove(stale);
+                }
+            }
+            if (visible.Any(i => i >= (TotalRows - 1) * InventoryLayout.Columns))
+            {
+                _lastRowSeen = true;
+            }
+        }
     }
 
-    /// <summary>每一格的狀態（知道物品數時列出全部，不知道時只列出看過的）。</summary>
+    /// <summary>
+    /// 每一格的狀態：至少有物品數那麼多格；不算在物品數裡的物品（船隻所有權證）在最後面，看到了才會多出來。
+    /// </summary>
     public IReadOnlyList<SlotInfo> Slots(IconBook book)
     {
-        int count = ItemCount ?? (_slots.Count == 0 ? 0 : _slots.Keys.Max() + 1);
+        int count = Math.Max(ItemCount ?? 0, _slots.Count == 0 ? 0 : _slots.Keys.Max() + 1);
         List<SlotInfo> result = [];
         for (int i = 0; i < count; i++)
         {
@@ -186,9 +209,9 @@ public sealed partial class ScanSession(string character)
         return state.Entry;
     }
 
-    /// <summary>每一格都知道名稱和數量了。</summary>
+    /// <summary>每一格都知道名稱和數量了（最後一列也看過了）。</summary>
     public bool IsComplete(IconBook book)
-        => ItemCount is int n && Enumerable.Range(0, n).All(i => Info(i, book).Status == SlotStatus.Done);
+        => ItemCount is not null && _lastRowSeen && Slots(book).All(s => s.Status == SlotStatus.Done);
 
     /// <summary>
     /// 使用者指定第 index 格是 name。這個圖示原本只記著一個名稱、和指定的不一樣時，

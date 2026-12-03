@@ -69,25 +69,49 @@ public static class InventoryLayout
 
     public const int TrackLength = TrackBottom - TrackTop + 1;
 
+    // 拉桿長度 ＝ 軌道長度 × ThumbRowsScale ÷ (總列數 ＋ ThumbRowsOffset)。
+    // 用兩種實測的長度（6 列 → 213～214 個點、10 列 → 134～135 個點）算出來：
+    // 看得到的 5 列在捲軸算起來大約是 5.7 列高（上下有邊），總高度也多 0.84 列。
+    // 只有兩個點，還要更多不同列數的截圖驗證。
+    public const double ThumbRowsScale = 5.7;
+    public const double ThumbRowsOffset = 0.84;
+
     /// <summary>
-    /// 第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算。
-    /// itemCount 是物品數（「44/50」的 44），用來算總共幾列；不知道時用拉桿的長度估計。
+    /// 總共有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
+    /// 有些物品不算在物品數裡（船隻所有權證），所以不能只用「44/50」的 44 算；
+    /// 物品數只用來當下限（至少要放得下這麼多物品）。沒有拉桿（只有一頁）時最多 5 列。
     /// </summary>
-    public static int FirstVisibleRow((int Top, int Length)? thumb, int? itemCount)
+    public static int TotalRows((int Top, int Length)? thumb, int? itemCount)
+    {
+        int fromCount = itemCount is int n && n > 0 ? (n + Columns - 1) / Columns : 0;
+        if (thumb is not (int _, int length) || length >= TrackLength - 2)
+        {
+            return Math.Clamp(fromCount, 1, VisibleRows);
+        }
+        int estimate = (int)Math.Round(ThumbRowsScale * TrackLength / Math.Max(length, 1) - ThumbRowsOffset);
+        return Math.Max(estimate, Math.Max(fromCount, VisibleRows + 1));
+    }
+
+    /// <summary>
+    /// 總列數估計得準不準：列數太多時，拉桿長度差一個點就差一列（20 列時一列只差 3 個點），
+    /// 這時要有物品數當根據才可信。
+    /// </summary>
+    public static bool TotalRowsReliable((int Top, int Length)? thumb, int? itemCount)
+        => thumb is null || itemCount is not null || TotalRows(thumb, null) <= 12;
+
+    /// <summary>第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算，totalRows 是總列數（TotalRows）。</summary>
+    public static int FirstVisibleRow((int Top, int Length)? thumb, int totalRows)
     {
         if (thumb is not (int top, int length) || length >= TrackLength - 2)
         {
             return 0;
         }
-        int totalRows = itemCount is int n && n > 0
-            ? (n + Columns - 1) / Columns
-            : (int)Math.Round((double)VisibleRows * TrackLength / Math.Max(length, 1));
         int maxFirst = totalRows - VisibleRows;
         if (maxFirst <= 0)
         {
             return 0;
         }
-        double fraction = (double)(top) / Math.Max(TrackLength - length, 1);
+        double fraction = (double)top / Math.Max(TrackLength - length, 1);
         return Math.Clamp((int)Math.Round(fraction * maxFirst), 0, maxFirst);
     }
 }
@@ -96,6 +120,9 @@ public sealed class InventoryReader(CountReader counts)
 {
     // 灰框的顏色
     private const byte FrameGray = 179;
+
+    // 灰框一圈 188 個點，容許幾個點不是灰色：亮色的圖示（白色的念珠、象牙）邊緣會蓋到灰框（實測最多 6 個點）
+    private const int MaxFrameErrors = 16;
 
     // 說明欄的字：白色（物品名稱也可能是彩色的字，所以看最亮的色版）；底色是半透明的深藍色
     public static bool PanelInk(PixelImage image, int x, int y) => image.Max(x, y) >= 240;
@@ -239,7 +266,7 @@ public sealed class InventoryReader(CountReader counts)
             if (!IsGray179(image, x + i, y + size - 1)) wrong++;
             if (!IsGray179(image, x, y + i)) wrong++;
             if (!IsGray179(image, x + size - 1, y + i)) wrong++;
-            if (wrong > 4)
+            if (wrong > MaxFrameErrors)
             {
                 return false;
             }
