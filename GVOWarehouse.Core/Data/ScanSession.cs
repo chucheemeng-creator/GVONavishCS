@@ -1,0 +1,263 @@
+// ScanSession.cs
+// 記錄一個角色的持有物品：把每次讀到的畫面（可能捲到不同的位置）合起來，算出每一格是什麼、有幾個。
+//
+// 每一格的名稱從哪裡來：
+//   1. 圖示記過、而且這個圖示只有一種物品：直接認得。
+//   2. 在遊戲裡點了這一格（選取中的那一格）：右上角說明欄的名稱就是這一格的（同一個圖示有好幾種物品時只能這樣分）。
+//   3. 使用者在介面上指定。
+// 圖示沒記過、或同一個圖示有好幾種物品時，要點一下那一格。
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+using GVOWarehouse.Recognition;
+using GVOWarehouse.Screen;
+
+namespace GVOWarehouse.Data;
+
+/// <summary>一格目前的狀態。</summary>
+public enum SlotStatus
+{
+    /// <summary>名稱、數量都知道了。</summary>
+    Done,
+
+    /// <summary>還沒捲到這一格。</summary>
+    NotSeen,
+
+    /// <summary>沒看過這個圖示：在遊戲裡點一下這一格。</summary>
+    NewIcon,
+
+    /// <summary>這個圖示有好幾種物品：在遊戲裡點一下這一格。</summary>
+    SharedIcon,
+
+    /// <summary>數量讀不出來（還沒學過的數字）：在介面上填一次。</summary>
+    UnknownCount,
+}
+
+/// <summary>介面上顯示的一格。</summary>
+public sealed record SlotInfo(int Index, ItemName? Name, int? Count, SlotStatus Status, int CandidateCount);
+
+public sealed partial class ScanSession(string character)
+{
+    private sealed class SlotState(IconImage icon)
+    {
+        public IconImage Icon { get; } = icon;
+        public CountReading Count { get; set; }
+        public int? CountOverride { get; set; }
+        public ItemName? Assigned { get; set; }
+        public IconEntry? Entry { get; set; }
+        public int EntryVersion { get; set; } = -1;
+    }
+
+    private readonly Dictionary<int, SlotState> _slots = [];
+
+    public string Character { get; } = character;
+
+    /// <summary>物品數、格數（左下角的「44/50」；還沒讀到時是 null）。</summary>
+    public int? ItemCount { get; private set; }
+    public int? Capacity { get; private set; }
+
+    /// <summary>目前畫面上第一個看得到的是第幾列。</summary>
+    public int FirstVisibleRow { get; private set; }
+
+    /// <summary>上一次讀到的畫面上，選取中的是第幾格（0 起算；看不到時是 null）。</summary>
+    public int? SelectedIndex { get; private set; }
+
+    /// <summary>上一次讀到的畫面上看得到哪幾格。</summary>
+    public IReadOnlyCollection<int> VisibleIndexes { get; private set; } = [];
+
+    /// <summary>
+    /// 捲軸可以捲、但還不知道物品數（「44/50」還沒讀出來）：不知道畫面上是第幾格，這次的畫面先不記。
+    /// </summary>
+    public bool WaitingForItemCount { get; private set; }
+
+    [GeneratedRegex(@"(\d+)\s*/\s*(\d+)")]
+    private static partial Regex CapacityPattern();
+
+    /// <summary>從「44/50」讀出物品數、格數；讀不出來時回傳 null。</summary>
+    public static (int Items, int Capacity)? ParseCapacity(string? text)
+    {
+        Match m = CapacityPattern().Match(text ?? "");
+        if (!m.Success || !int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int items)
+            || !int.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int capacity)
+            || capacity <= 0 || capacity > 500 || items > capacity)
+        {
+            return null;
+        }
+        return (items, capacity);
+    }
+
+    /// <summary>
+    /// 套用讀到的一個畫面。capacityText 是左下角讀到的文字（例如「44/50」，讀不到時是 null），
+    /// panel 是右上角說明欄讀到的名稱和類別（讀不到、沒選物品時是 null）。
+    /// </summary>
+    public void Apply(InventoryView view, string? capacityText, ItemName? panel, IconBook book)
+    {
+        if (ParseCapacity(capacityText) is (int items, int capacity))
+        {
+            ItemCount = items;
+            Capacity = capacity;
+            foreach (int extra in _slots.Keys.Where(k => k >= items).ToList())
+            {
+                _slots.Remove(extra);
+            }
+        }
+
+        if (view.PanelIcon is not null && panel is not null)
+        {
+            book.Learn(view.PanelIcon, panel);
+        }
+
+        WaitingForItemCount = view.Thumb is not null && ItemCount is null;
+        if (WaitingForItemCount)
+        {
+            VisibleIndexes = [];
+            SelectedIndex = null;
+            return;
+        }
+
+        FirstVisibleRow = InventoryLayout.FirstVisibleRow(view.Thumb, ItemCount);
+        List<int> visible = [];
+        SelectedIndex = null;
+        foreach (VisibleSlot slot in view.Slots)
+        {
+            int index = (FirstVisibleRow + slot.Row) * InventoryLayout.Columns + slot.Column;
+            if (ItemCount is int n && index >= n)
+            {
+                continue;
+            }
+            visible.Add(index);
+            if (!_slots.TryGetValue(index, out SlotState? state) || !state.Icon.SameAs(slot.Icon))
+            {
+                state = new SlotState(slot.Icon); // 新的、或這一格換了別的物品
+                _slots[index] = state;
+            }
+            state.Count = slot.Count;
+            if (slot.Selected)
+            {
+                SelectedIndex = index;
+                // 選取中的這一格就是說明欄顯示的物品（圖示要對得上，免得說明欄還停在別的物品）
+                if (panel is not null && view.PanelIcon is not null && slot.Icon.CompareWithOverlays(view.PanelIcon) >= 0)
+                {
+                    state.Assigned = panel;
+                }
+            }
+        }
+        VisibleIndexes = visible;
+    }
+
+    /// <summary>每一格的狀態（知道物品數時列出全部，不知道時只列出看過的）。</summary>
+    public IReadOnlyList<SlotInfo> Slots(IconBook book)
+    {
+        int count = ItemCount ?? (_slots.Count == 0 ? 0 : _slots.Keys.Max() + 1);
+        List<SlotInfo> result = [];
+        for (int i = 0; i < count; i++)
+        {
+            result.Add(Info(i, book));
+        }
+        return result;
+    }
+
+    private SlotInfo Info(int index, IconBook book)
+    {
+        if (!_slots.TryGetValue(index, out SlotState? state))
+        {
+            return new SlotInfo(index, null, null, SlotStatus.NotSeen, 0);
+        }
+        IconEntry? entry = EntryOf(state, book);
+        ItemName? name = state.Assigned ?? (entry?.Names.Count == 1 ? entry.Names[0] : null);
+        int? count = state.Count.Count ?? state.CountOverride;
+        SlotStatus status = name is null ? (entry is null || entry.Names.Count == 0 ? SlotStatus.NewIcon : SlotStatus.SharedIcon)
+            : count is null ? SlotStatus.UnknownCount
+            : SlotStatus.Done;
+        return new SlotInfo(index, name, count, status, entry?.Names.Count ?? 0);
+    }
+
+    // 圖示比對比較花時間：記下結果，圖示記錄有變時才重新比對
+    private static IconEntry? EntryOf(SlotState state, IconBook book)
+    {
+        if (state.EntryVersion != book.Version)
+        {
+            state.Entry = book.Match(state.Icon);
+            state.EntryVersion = book.Version;
+        }
+        return state.Entry;
+    }
+
+    /// <summary>每一格都知道名稱和數量了。</summary>
+    public bool IsComplete(IconBook book)
+        => ItemCount is int n && Enumerable.Range(0, n).All(i => Info(i, book).Status == SlotStatus.Done);
+
+    /// <summary>
+    /// 使用者指定第 index 格是 name。這個圖示原本只記著一個名稱、和指定的不一樣時，
+    /// 當成之前讀錯了，圖示記錄裡的名稱也一起改（同一個圖示的其他格子也跟著改）。
+    /// 回傳原本的名稱（給介面一起修正記住的文字）。
+    /// </summary>
+    public ItemName? SetName(int index, ItemName name, IconBook book)
+    {
+        if (!_slots.TryGetValue(index, out SlotState? state))
+        {
+            return null;
+        }
+        IconEntry? entry = EntryOf(state, book);
+        ItemName? old = state.Assigned ?? (entry?.Names.Count == 1 ? entry.Names[0] : null);
+        if (entry is not null && entry.Names.Count == 1 && entry.Names[0].Name != name.Name && state.Assigned is null)
+        {
+            book.Rename(entry, entry.Names[0].Name, name);
+            state.Assigned = null;
+        }
+        else
+        {
+            state.Assigned = name;
+        }
+        return old;
+    }
+
+    /// <summary>使用者填了第 index 格的數量（讀不出來的時候）。</summary>
+    public void SetCount(int index, int count)
+    {
+        if (_slots.TryGetValue(index, out SlotState? state))
+        {
+            state.CountOverride = count;
+        }
+    }
+
+    /// <summary>整理成存檔的清單（同名的物品合併）。還不知道的格子算在 Unresolved。</summary>
+    public CharacterInventory ToInventory(IconBook book, DateTime now)
+    {
+        CharacterInventory inv = new()
+        {
+            Character = Character,
+            Updated = now,
+            ItemCount = ItemCount,
+            Capacity = Capacity,
+        };
+        Dictionary<string, StoredItem> byName = [];
+        foreach (SlotInfo slot in Slots(book))
+        {
+            if (slot.Name is null)
+            {
+                inv.Unresolved++;
+                continue;
+            }
+            if (!byName.TryGetValue(slot.Name.Name, out StoredItem? item))
+            {
+                item = new StoredItem { Name = slot.Name.Name, Category = slot.Name.Category };
+                byName[slot.Name.Name] = item;
+                inv.Items.Add(item);
+            }
+            item.Slots++;
+            if (slot.Count is int c)
+            {
+                item.Count += c;
+            }
+            else
+            {
+                inv.Unresolved++;
+            }
+        }
+        return inv;
+    }
+}

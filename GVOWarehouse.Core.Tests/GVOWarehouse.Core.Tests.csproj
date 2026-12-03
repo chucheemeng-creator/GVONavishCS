@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 測試專案的版本號（不發佈，很少改） -->
+    <Version>1.0.0</Version>
+    <!-- 不依賴 Windows：Linux、macOS 也能跑（截圖用自己的 PNG 解碼讀，不用 System.Drawing） -->
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>GVOWarehouse.Core.Tests</AssemblyName>
+    <RootNamespace>GVOWarehouse.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GVOWarehouse.Core\GVOWarehouse.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 測試資料：實際的遊戲截圖（800 × 600、縮放 100%，已經裁掉視窗標題列） -->
+    <None Include="TestData\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
