@@ -134,6 +134,11 @@ public class SessionTests
         // 所有權證沒有了：物品只有一頁（沒有捲軸），不再有第 26 格
         InventoryView onePage = new() { Origin = (100, 99), Slots = Read("alt-bag-top.png").Slots, Thumb = null };
         session.Apply(onePage, "25/50", null, book);
+        Assert.Equal(26, session.Slots(book).Count); // 說明框可能蓋住了最後一格：一次沒看到不刪
+        for (int i = 1; i < ScanSession.StaleViewsToRemove; i++)
+        {
+            session.Apply(onePage, "25/50", null, book);
+        }
         Assert.Equal(25, session.Slots(book).Count);
     }
 
@@ -347,5 +352,27 @@ public class SessionTests
         book.Learn(other, new ItemName("造船設計圖", "消耗物品"));
         book.Learn(other, new ItemName("造船設計圖(二)", "消耗物品"));
         Assert.Equal(2, book.Entries.Last().Names.Count);
+    }
+
+    [Fact]
+    public void 說明框蓋住最後幾格_格數不會少()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱朱三");
+        session.Apply(Read("bag49-top.png"), "49/50", null, book);
+        InventoryView bottom = Read("bag49-bottom.png");
+        session.Apply(bottom, "49/50", null, book);
+        Assert.Equal(54, session.Slots(book).Count);
+
+        // 滑鼠經過物品，說明框蓋住了最後一列後面 3 格：只看得到 51 格
+        InventoryView covered = new() { Origin = bottom.Origin, Slots = [.. bottom.Slots.Where(s => !(s.Row == 4 && s.Column >= 1))], Thumb = bottom.Thumb };
+        for (int i = 0; i < 20; i++)
+        {
+            session.Apply(covered, "49/50", null, book);
+        }
+        Assert.Equal(54, session.Slots(book).Count);
+        Assert.Equal((54, 54), session.EstimatedSlots);
+        session.Apply(bottom, "49/50", null, book);
+        Assert.Equal(54, session.Slots(book).Count);
     }
 }

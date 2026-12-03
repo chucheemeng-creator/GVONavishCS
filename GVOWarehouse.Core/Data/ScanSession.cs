@@ -67,6 +67,10 @@ public sealed partial class ScanSession(string character)
 
     // 最後一列看過了（不然不知道最後一列有沒有不算在物品數裡的物品）
     private bool _lastRowSeen;
+    private int _staleViews, _staleLast = -1;
+
+    /// <summary>最後一格之後的舊記錄，要連續幾次畫面都一樣才刪（見 Apply）。</summary>
+    public const int StaleViewsToRemove = 40;
 
     /// <summary>最後一列看過了，格數已經確定。</summary>
     public bool IsLastRowSeen => _lastRowSeen;
@@ -157,13 +161,25 @@ public sealed partial class ScanSession(string character)
         // 看得到最後一列時：最後一個物品之後的格子是之前的記錄（物品賣掉了），清掉
         if (FirstVisibleRow + InventoryLayout.VisibleRows >= TotalRows)
         {
-            if (visible.Count > 0)
+            // 滑鼠停在物品上時會跳出說明框，蓋住最後幾格（看起來像空的）：不能一次沒看到就刪，
+            // 要連續很多次（約 16 秒）看到的最後一格都一樣，才當成物品真的少了
+            int last = visible.Count > 0 ? visible.Max() : -1;
+            if (last >= 0 && _slots.Keys.Any(k => k > last))
             {
-                int last = visible.Max();
-                foreach (int stale in _slots.Keys.Where(k => k > last).ToList())
+                _staleViews = last == _staleLast ? _staleViews + 1 : 1;
+                _staleLast = last;
+                if (_staleViews >= StaleViewsToRemove)
                 {
-                    _slots.Remove(stale);
+                    foreach (int stale in _slots.Keys.Where(k => k > last).ToList())
+                    {
+                        _slots.Remove(stale);
+                    }
+                    _staleViews = 0;
                 }
+            }
+            else
+            {
+                _staleViews = 0;
             }
             if (visible.Any(i => i >= (TotalRows - 1) * InventoryLayout.Columns))
             {
