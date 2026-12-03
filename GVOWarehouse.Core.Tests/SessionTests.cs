@@ -280,8 +280,10 @@ public class SessionTests
         TextCells name = Read("inventory-top.png").PanelName!;
         Assert.Null(resolver.Resolve(name)); // 沒有內建字形：讀不出來
         resolver.Teach(name, "塔罕因", confirmed: false);
-        Assert.Equal("塔罕因", resolver.Resolve(name));
-        Assert.Equal(3, glyphs.Count); // 三個字都學起來了
+        Assert.Equal("塔罕因", resolver.Resolve(name)); // 整行的字記住了
+        Assert.Equal(0, glyphs.Count); // 文字辨識猜的：不學字形（猜錯的字形會永遠讀錯）
+        resolver.Teach(name, "塔罕因", confirmed: true);
+        Assert.Equal(3, glyphs.Count); // 使用者確認的：三個字都學起來了
     }
 
     [Fact]

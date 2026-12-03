@@ -66,6 +66,9 @@ public sealed class GlyphStore
     /// <summary>認得幾個字。</summary>
     public int Count => _glyphs.Count;
 
+    /// <summary>每個認得的字和它的（主要的）字形。</summary>
+    public IEnumerable<KeyValuePair<char, Glyph>> Entries => _glyphs;
+
     /// <summary>學到新的字形、還沒存檔。</summary>
     public bool Dirty { get; private set; }
 
