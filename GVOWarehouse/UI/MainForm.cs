@@ -248,6 +248,7 @@ public sealed class MainForm : Form
         recordButtons.Controls.Add(MakeButton("先存起來", (_, _) => SaveSession(manual: true)));
         recordButtons.Controls.Add(MakeButton("重新開始", (_, _) => RestartSession()));
         recordButtons.Controls.Add(MakeButton("存下遊戲畫面", (_, _) => SaveScreenshot()));
+        recordButtons.Controls.Add(MakeButton("檢查字形來源…", (_, _) => RunFontCheck()));
         record.Padding = new Padding(6);
         record.Controls.Add(_slots);
         record.Controls.Add(recordButtons);
@@ -836,6 +837,36 @@ public sealed class MainForm : Form
         }
         RefreshSlots();
         SaveStores(force: true);
+    }
+
+    // 診斷：遊戲的字形是不是 Windows 的新細明體？（見 FontCheck）
+    private void RunFontCheck()
+    {
+        string report;
+        using (new WaitCursor(this))
+        {
+            report = FontCheck.Run(_glyphs);
+        }
+        try
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(DataPath)!, "font-check.txt"), report);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            report += "\n（報告存不了：" + ex.Message + "）";
+        }
+        using Form dialog = new() { Text = "字形來源檢查", Width = 760, Height = 640, StartPosition = FormStartPosition.CenterParent };
+        TextBox box = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 9F), Text = report.Replace("\n", "\r\n"), WordWrap = false };
+        dialog.Controls.Add(box);
+        box.Select(0, 0);
+        dialog.ShowDialog(this);
+    }
+
+    private sealed class WaitCursor : IDisposable
+    {
+        private readonly Form _form;
+        public WaitCursor(Form form) { _form = form; _form.Cursor = Cursors.WaitCursor; Application.DoEvents(); }
+        public void Dispose() => _form.Cursor = Cursors.Default;
     }
 
     private void EditAccount()
