@@ -7,9 +7,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using GVODiscoverySync.Ocr;
 using GVODiscoverySync.Recognition;
@@ -21,7 +21,11 @@ internal static class FontCheck
     private const int Canvas = 48, Origin = 12; // 畫在 48 × 48 的圖上，字畫在 (12, 12)
     private const int CellH = 20;
 
-    private sealed record Config(string Font, float Pixels, bool Typographic);
+    // 遊戲用 GDI 畫字（不抗鋸齒）：新細明體在這個畫法會用內嵌的點陣（GDI+ 不會）。charset 136 ＝ 繁體中文（Big5）
+    private sealed record Config(string Font, int Pixels, int Charset)
+    {
+        public override string ToString() => $"{Font} {Pixels}px 字集{Charset}";
+    }
 
     /// <summary>檢查並回傳報告（文字）。</summary>
     public static string Run(GlyphStore glyphs)
@@ -44,11 +48,11 @@ internal static class FontCheck
         List<(Config Config, int Dx, int Dy, double Rate)> results = [];
         foreach (string font in fonts)
         {
-            foreach (float pixels in new[] { 16f, 15f, 14f, 13f, 12f })
+            foreach (int pixels in new[] { 16, 15, 14, 13, 12 })
             {
-                foreach (bool typo in new[] { true, false })
+                foreach (int charset in new[] { 136, 1 })
                 {
-                    Config config = new(font, pixels, typo);
+                    Config config = new(font, pixels, charset);
                     List<(char Ch, ushort[] Rows)> rendered = [.. sample.Select(e => (e.Key, Render(config, e.Key)))];
                     (int dx, int dy, double rate) = BestOffset(rendered, sample);
                     results.Add((config, dx, dy, rate));
@@ -59,7 +63,7 @@ internal static class FontCheck
         report.AppendLine("取樣的比對（距離 ≤ 2 個點算吻合），由高到低：");
         foreach ((Config c, int dx, int dy, double rate) in results.OrderByDescending(r => r.Rate).Take(8))
         {
-            report.AppendLine($"  {c.Font} {c.Pixels}px {(c.Typographic ? "GDI+精準" : "GDI+預設")} 位移({dx},{dy})：{rate:P1}");
+            report.AppendLine($"  {c} 位移({dx},{dy})：{rate:P1}");
         }
 
         (Config best, int bdx, int bdy, double _) = results.OrderByDescending(r => r.Rate).First();
@@ -74,16 +78,19 @@ internal static class FontCheck
             else misses.Add(e.Key);
         }
         report.AppendLine();
-        report.AppendLine($"最好的設定：{best.Font} {best.Pixels}px {(best.Typographic ? "GDI+精準" : "GDI+預設")} 位移({bdx},{bdy})");
+        report.AppendLine($"最好的設定：{best} 位移({bdx},{bdy})");
         report.AppendLine($"全部 {known.Count} 個字：完全一樣 {exact} 個（{(double)exact / known.Count:P1}），差 2 個點以內 {near} 個（{(double)near / known.Count:P1}）。");
         if (misses.Count > 0)
         {
             report.AppendLine("不吻合的字（前 40 個）：" + new string([.. misses.Take(40)]));
-            char sampleMiss = misses[0];
+        }
+        // 幾個字並排看（左：遊戲的字形　右：這台電腦用最好的設定畫的）
+        foreach (char c in "一的東交".Where(c => known.Any(e => e.Key == c)))
+        {
             report.AppendLine();
-            report.AppendLine($"例：「{sampleMiss}」 左：遊戲的字形　右：這台電腦字型畫的");
-            ushort[] game = Rows(glyphs, sampleMiss);
-            ushort[] mine = Slice(Render(best, sampleMiss), bdx, bdy);
+            report.AppendLine($"「{c}」 左：遊戲　右：這台電腦");
+            ushort[] game = Rows(glyphs, c);
+            ushort[] mine = Slice(Render(best, c), bdx, bdy);
             for (int y = 0; y < CellH; y++)
             {
                 report.AppendLine("  " + Bits(game[y]) + "    " + Bits(mine[y]));
@@ -101,19 +108,42 @@ internal static class FontCheck
 
     private static string Bits(ushort row) => string.Concat(Enumerable.Range(0, 16).Select(b => (row >> (15 - b) & 1) == 1 ? '#' : '.'));
 
-    // 畫一個字，回傳 48 × 48 的黑白圖（每橫排一個 ulong，左邊是高位元）
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateFontW")]
+    private static extern IntPtr CreateFont(int height, int width, int escapement, int orientation, int weight, uint italic, uint underline,
+        uint strikeOut, uint charSet, uint outPrecision, uint clipPrecision, uint quality, uint pitchAndFamily, string face);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    [DllImport("gdi32.dll")]
+    private static extern int SetBkMode(IntPtr hdc, int mode);
+
+    [DllImport("gdi32.dll")]
+    private static extern uint SetTextColor(IntPtr hdc, uint color);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, EntryPoint = "TextOutW")]
+    private static extern bool TextOut(IntPtr hdc, int x, int y, string text, int length);
+
+    // 畫一個字（GDI、不抗鋸齒），回傳 48 排 × 32 點的黑白圖（每排兩個 ushort，左邊是高位元；第 0 點在畫面 x = Origin - 8）
     private static ushort[] Render(Config config, char c)
     {
         using Bitmap bmp = new(Canvas, Canvas);
-        using Graphics g = Graphics.FromImage(bmp);
-        g.Clear(Color.White);
-        g.TextRenderingHint = TextRenderingHint.SingleBitPerPixelGridFit;
-        g.SmoothingMode = SmoothingMode.None;
-        g.PixelOffsetMode = PixelOffsetMode.Half;
-        using Font font = new(config.Font, config.Pixels, FontStyle.Regular, GraphicsUnit.Pixel);
-        using StringFormat format = config.Typographic ? StringFormat.GenericTypographic : new StringFormat();
-        g.DrawString(c.ToString(), font, Brushes.Black, new PointF(Origin, Origin), format);
-        // 48 橫排，每排取 32 點（Origin-8 .. Origin+24）存成兩個 ushort 太麻煩：這裡只留 Canvas 寬度的前 32 點放進 uint
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.White);
+            IntPtr hdc = g.GetHdc();
+            IntPtr font = CreateFont(-config.Pixels, 0, 0, 0, 400, 0, 0, 0, (uint)config.Charset, 0, 0, 3 /* NONANTIALIASED_QUALITY */, 0, config.Font);
+            IntPtr old = SelectObject(hdc, font);
+            SetBkMode(hdc, 1 /* TRANSPARENT */);
+            SetTextColor(hdc, 0);
+            TextOut(hdc, Origin, Origin, c.ToString(), 1);
+            SelectObject(hdc, old);
+            DeleteObject(font);
+            g.ReleaseHdc(hdc);
+        }
         ushort[] rows = new ushort[Canvas * 2];
         for (int y = 0; y < Canvas; y++)
         {
@@ -156,9 +186,9 @@ internal static class FontCheck
     private static (int Dx, int Dy, double Rate) BestOffset(List<(char Ch, ushort[] Rows)> rendered, List<KeyValuePair<char, Glyph>> sample)
     {
         (int, int, double) best = (0, 0, -1);
-        for (int dy = -8; dy <= 4; dy++)
+        for (int dy = -10; dy <= 6; dy++)
         {
-            for (int dx = -4; dx <= 4; dx++)
+            for (int dx = -8; dx <= 8; dx++)
             {
                 int ok = 0;
                 for (int i = 0; i < rendered.Count; i++)
