@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 不依賴 Windows 的部分（找持有物品視窗、讀名稱和數量、記住圖示、存檔、搜尋）：Linux、macOS 也能編譯、跑測試 -->
+    <Version>0.1.9</Version>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>GVOWarehouse.Core</AssemblyName>
+    <RootNamespace>GVOWarehouse</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 安全存檔（AtomicFile、BrokenFile） -->
+    <ProjectReference Include="..\GVO.Common\GVO.Common.csproj" />
+    <!-- 點陣字的字形比對（Glyph、GlyphStore 和內建的字形表）：物品名稱、角色名稱和發現物清單是同一套字 -->
+    <ProjectReference Include="..\GVODiscoverySync.Core\GVODiscoverySync.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -7,7 +7,7 @@
 # 2. 檢查 ReleaseNotes.md 的版本號（忘了改說明時停下來，免得發出上一版的說明）
 # 3. 跑全部的測試，沒過就不發佈
 # 4. 用平常的設定發佈：win-x64、不含 .NET 執行環境（framework-dependent）、單一檔案、不用 ReadyToRun
-# 5. 壓成 zip，直接發佈 Release（標籤、標題、說明、zip；發現物同步標成 Pre-release）
+# 5. 壓成 zip，直接發佈 Release（標籤、標題、說明、zip；發現物同步、倉庫管理標成 Pre-release）
 # 想先看過再發佈：勾「只建立草稿」，之後到 Releases 頁面檢查、按 Publish。
 name: 發佈新版
 
@@ -20,6 +20,7 @@ on:
         options:
           - GVODiscoverySync
           - GVONavish
+          - GVOWarehouse
         default: GVODiscoverySync
       draft:
         description: 只建立草稿（之後自己到 Releases 頁面按 Publish）
@@ -52,6 +53,11 @@ jobs:
             $title = "GVONavishCS v$version"
             $zip = "GVONavish-v$version-win-x64.zip"
             $prerelease = 'false'
+          } elseif ($project -eq 'GVOWarehouse') {
+            $tag = "Warehouse-v$version"
+            $title = "倉庫管理 GVOWarehouse v$version"
+            $zip = "GVOWarehouse-v$version.zip"
+            $prerelease = 'true'
           } else {
             $tag = "DiscoverySync-v$version"
             $title = "發現物同步 GVODiscoverySync v$version"

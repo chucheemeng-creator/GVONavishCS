@@ -14,8 +14,9 @@
 |---|---|---|---|
 | **GVONavish** | 航海地圖輔助：讀「測量」座標、顯示船位、規劃航線 | 本頁 | `navish` |
 | **GVODiscoverySync** | 讀「發現物一覽」畫面，自動在安瑟兒的發現物統計 Excel 打勾 | [GVODiscoverySync/README.md](GVODiscoverySync/README.md) | `discovery-sync` |
+| **GVOWarehouse** | 倉庫管理：記錄每個角色（小號）的持有物品，打字搜尋東西在哪個角色身上 | [GVOWarehouse/README.md](GVOWarehouse/README.md) | `warehouse` |
 
-兩個工具共用 `GVO.Common`，各自發佈新版：Release 的 tag 以 `Navish-v` 開頭的是 GVONavish，以 `DiscoverySync-v` 開頭的是 GVODiscoverySync。開 Issue 時請選對應的範本，會自動加上標籤。
+各工具共用 `GVO.Common`，各自發佈新版：Release 的 tag 以 `Navish-v` 開頭的是 GVONavish，以 `DiscoverySync-v` 開頭的是 GVODiscoverySync，以 `Warehouse-v` 開頭的是 GVOWarehouse。開 Issue 時請選對應的範本，會自動加上標籤。
 
 ---
 

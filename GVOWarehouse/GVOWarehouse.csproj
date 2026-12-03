@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 版本號：發佈新版時只要改這裡 -->
+    <Version>0.1.9</Version>
+    <OutputType>WinExe</OutputType>
+    <!-- Windows 內建的文字辨識（Windows.Media.Ocr）需要指定 Windows 10 SDK 版本 -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>GVOWarehouse</AssemblyName>
+    <RootNamespace>GVOWarehouse</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 找遊戲視窗、截圖 -->
+    <ProjectReference Include="..\GVO.Common\GVO.Common.csproj" />
+    <!-- 找持有物品視窗、讀名稱和數量、記住圖示、存檔、搜尋（不依賴 Windows） -->
+    <ProjectReference Include="..\GVOWarehouse.Core\GVOWarehouse.Core.csproj" />
+  </ItemGroup>
+
+</Project>
