@@ -160,13 +160,21 @@ public sealed class InventoryReader(CountReader counts)
                 bool selected = false;
                 if (!IsFrame(image, fx, fy))
                 {
-                    fx += InventoryLayout.SelectedShift;
-                    fy += InventoryLayout.SelectedShift;
-                    if (!IsSelectedFrame(image, fx, fy))
+                    // 選取中的格子：框閃成黃色時在原來的位置（實測），灰色時往右下移 2 個點
+                    if (IsSelectedFrame(image, fx, fy))
+                    {
+                        selected = true;
+                    }
+                    else if (IsSelectedFrame(image, fx + InventoryLayout.SelectedShift, fy + InventoryLayout.SelectedShift))
+                    {
+                        fx += InventoryLayout.SelectedShift;
+                        fy += InventoryLayout.SelectedShift;
+                        selected = true;
+                    }
+                    else
                     {
                         continue; // 空的格子
                     }
-                    selected = true;
                 }
                 if (IconImage.From(image, fx + 1, fy + 1) is IconImage icon)
                 {

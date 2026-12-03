@@ -275,4 +275,15 @@ public class ScreenTests
         Assert.Equal(11, InventoryLayout.TotalRows(bottom.Thumb, 49, 50));
         Assert.Equal(6, InventoryLayout.FirstVisibleRow(bottom.Thumb, 11));
     }
+
+    [Fact]
+    public void 選取中的格子框閃成黃色時_在原來的位置也找得到()
+    {
+        // selected-yellow.png：bag49-bottom.png 第 5 列第 1 格的框換成實測的黃框（沒有往右下移）
+        InventoryView v = Read("selected-yellow.png");
+        VisibleSlot slot = v.Slots.Single(s => s.Row == 4 && s.Column == 0);
+        Assert.True(slot.Selected);
+        Assert.Equal(24, v.Slots.Count);
+        Assert.Equal(1, v.Slots.Count(s => s.Selected));
+    }
 }
