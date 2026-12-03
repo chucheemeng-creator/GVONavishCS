@@ -175,16 +175,17 @@ public sealed class TextResolver
         }
         if (found is not null)
         {
-            Teach(text, found, confirmed: false);
+            Teach(text, found, confirmed: false, learnGlyphs: true); // 認得的字都對得上、又只有一個名稱：可以信
         }
         return found;
     }
 
     /// <summary>
     /// 記住這一行字是 value（文字辨識讀到的：confirmed＝false；使用者確認的：true）。
-    /// 全部是中文字、字數和格數一樣時，順便學不認得的字。
+    /// 全部是中文字、字數和格數一樣時，順便學不認得的字：使用者確認的、或 learnGlyphs（用已知的名稱對出來的）才學；
+    /// 文字辨識猜的不學（猜錯的字會被記成那個字的字形，之後同樣的字永遠讀成錯的）。
     /// </summary>
-    public void Teach(TextCells text, string value, bool confirmed)
+    public void Teach(TextCells text, string value, bool confirmed, bool learnGlyphs = false)
     {
         value = NameCleaner.Clean(value);
         if (value == "")
@@ -202,7 +203,7 @@ public sealed class TextResolver
             {
                 _glyphs.LearnPicked(value, text.Cells);
             }
-            else
+            else if (learnGlyphs)
             {
                 _glyphs.Learn(value, text.Cells, onlyNew: true);
             }
