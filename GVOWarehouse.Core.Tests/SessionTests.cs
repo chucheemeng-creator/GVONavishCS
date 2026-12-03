@@ -30,7 +30,7 @@ public class SessionTests
         Assert.Equal(1, book.Count);
 
         var slots = session.Slots(book);
-        Assert.Equal(44, slots.Count);
+        Assert.Equal(46, slots.Count); // 10 列：最後一列還沒看到，先列出最少會有的 46 格
         Assert.Equal(Tarhan, slots[0].Name);
         Assert.Equal(SlotStatus.Done, slots[0].Status);
         Assert.Equal(1, slots[0].Count);
@@ -103,7 +103,7 @@ public class SessionTests
         ItemName rosary = new("艾蓮娜的念珠十字架項鍊", "飾品");
         ItemName deed = new("探險用輕木帆船", "船隻所有權證");
         session.Apply(Read("alt-bag-top.png"), "25/50", rosary, book);
-        Assert.Equal(25, session.Slots(book).Count);
+        Assert.Equal(26, session.Slots(book).Count); // 6 列：至少 26 格
         Assert.False(session.IsComplete(book)); // 最後一列還沒看過
 
         session.Apply(Read("alt-bag-bottom.png"), "25/50", deed, book);
@@ -189,7 +189,7 @@ public class SessionTests
         StoredItem tiger = inv.Items.Single(i => i.Name == "白虎頭");
         Assert.Equal(4, tiger.Count);
         Assert.Equal(4, tiger.Slots);
-        Assert.Equal(44 - 5, inv.Unresolved);
+        Assert.Equal(46 - 5, inv.Unresolved);
     }
 
     [Fact]
@@ -275,5 +275,43 @@ public class SessionTests
         resolver.Teach(name, "塔罕因", confirmed: false);
         Assert.Equal("塔罕因", resolver.Resolve(name));
         Assert.Equal(3, glyphs.Count); // 三個字都學起來了
+    }
+
+    [Fact]
+    public void 拉桿量歪一點_總列數不跳()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱朱三");
+        InventoryView mid = Read("bag49-mid.png"), bottom = Read("bag49-bottom.png");
+        session.Apply(Read("bag49-top.png"), "49/50", null, book);
+        session.Apply(mid, "49/50", null, book);
+        Assert.Equal(11, session.TotalRows);
+        Assert.Equal(5, session.FirstVisibleRow);
+
+        // 拉桿在最下面時黏到箭頭鈕、量成 135（算起來是 10 列）：不採用
+        InventoryView merged = new() { Origin = bottom.Origin, Slots = bottom.Slots, Thumb = (bottom.Thumb!.Value.Top - 12, 135) };
+        session.Apply(merged, "49/50", null, book);
+        Assert.Equal(11, session.TotalRows);
+        // 在中間量歪一次：也不立刻換
+        InventoryView odd = new() { Origin = mid.Origin, Slots = mid.Slots, Thumb = (mid.Thumb!.Value.Top, 135) };
+        session.Apply(odd, "49/50", null, book);
+        Assert.Equal(11, session.TotalRows);
+        session.Apply(mid, "49/50", null, book);
+        Assert.Equal(11, session.TotalRows);
+    }
+
+    [Fact]
+    public void 最後一列還沒看到_先列出最少會有的格數()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱朱三");
+        session.Apply(Read("bag49-top.png"), "49/50", null, book);
+        Assert.Equal((51, 55), session.EstimatedSlots);
+        Assert.Equal(51, session.Slots(book).Count);
+
+        session.Apply(Read("bag49-bottom.png"), "49/50", null, book);
+        Assert.True(session.IsLastRowSeen);
+        Assert.Equal((54, 54), session.EstimatedSlots);
+        Assert.Equal(54, session.Slots(book).Count);
     }
 }

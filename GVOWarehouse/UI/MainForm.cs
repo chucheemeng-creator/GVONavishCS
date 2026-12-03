@@ -658,11 +658,12 @@ public sealed class MainForm : Form
         {
             return head + $"：全部讀完了（{slots.Count} 格），已自動儲存。可以換下一個角色。";
         }
+        string total = _session.EstimatedSlots is (int lo, int hi) && !(_session.IsLastRowSeen) ? $"（一共 {lo}～{hi} 格）" : "";
         List<string> todo = [];
         if (click > 0) todo.Add($"{click} 格要在遊戲裡點一下");
         if (notSeen > 0) todo.Add($"{notSeen} 格還沒看到（用滾輪捲下去）");
         if (count > 0) todo.Add($"{count} 格要填數量");
-        return head + $"：已認得 {done} 格；" + string.Join("、", todo) + "。";
+        return head + total + $"：已認得 {done} 格；" + string.Join("、", todo) + "。";
     }
 
     private int? SelectedSlotIndex => _slots.SelectedItems.Count > 0 && _slots.SelectedItems[0].Tag is int index ? index : null;

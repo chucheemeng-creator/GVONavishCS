@@ -68,6 +68,9 @@ public sealed partial class ScanSession(string character)
     // 最後一列看過了（不然不知道最後一列有沒有不算在物品數裡的物品）
     private bool _lastRowSeen;
 
+    /// <summary>最後一列看過了，格數已經確定。</summary>
+    public bool IsLastRowSeen => _lastRowSeen;
+
     /// <summary>上一次讀到的畫面上，選取中的是第幾格（0 起算；看不到時是 null）。</summary>
     public int? SelectedIndex { get; private set; }
 
@@ -120,7 +123,7 @@ public sealed partial class ScanSession(string character)
             return;
         }
 
-        int totalRows = InventoryLayout.TotalRows(view.Thumb, ItemCount, Capacity);
+        int totalRows = StableTotalRows(view.Thumb);
         if (totalRows != TotalRows)
         {
             TotalRows = totalRows;
@@ -169,12 +172,78 @@ public sealed partial class ScanSession(string character)
         }
     }
 
+    // 總列數不能因為拉桿多量或少量一兩個點就跳來跳去（差一列，所有格子的編號都會移 5 格）：
+    //  - 拉桿在最上面或最下面時，長度會和上下的箭頭鈕黏在一起，量不準：已經有估計時不採用
+    //  - 新的估計要連續兩次一樣才換掉現在的
+    //  - 看到過的格子編號算出來的列數，是下限
+    private int _pendingRows, _pendingVotes;
+    private bool _rowsFromEnd;
+
+    private int StableTotalRows((int Top, int Length)? thumb)
+    {
+        int estimate = InventoryLayout.TotalRows(thumb, ItemCount, Capacity);
+        int seen = _slots.Count == 0 ? 0 : _slots.Keys.Max() / InventoryLayout.Columns + 1;
+        bool atEnd = thumb is (int top, int length)
+            && (top <= 1 || top + length >= InventoryLayout.TrackLength - 1);
+        int result;
+        if (thumb is null)
+        {
+            _rowsFromEnd = false;
+            _pendingVotes = 0;
+            return estimate; // 沒有拉桿了（物品只剩一頁）
+        }
+        if (TotalRows == 0 || (_rowsFromEnd && !atEnd))
+        {
+            result = estimate; // 第一次估計，或之前是在拉桿的最上下面估的：這次比較準，直接採用
+            _rowsFromEnd = atEnd;
+            _pendingVotes = 0;
+        }
+        else if (atEnd || estimate == TotalRows)
+        {
+            result = TotalRows;
+            _pendingVotes = 0;
+        }
+        else
+        {
+            _pendingVotes = estimate == _pendingRows ? _pendingVotes + 1 : 1;
+            _pendingRows = estimate;
+            result = _pendingVotes >= 2 ? estimate : TotalRows;
+        }
+        return Math.Max(result, seen);
+    }
+
+    /// <summary>
+    /// 總共大概有幾格（最少、最多）：用拉桿算出總列數，最後一列有 1～5 格。
+    /// 最後一列看過了就是確定的數字。還不知道時是 null。
+    /// </summary>
+    public (int Min, int Max)? EstimatedSlots
+    {
+        get
+        {
+            if (TotalRows == 0)
+            {
+                return null;
+            }
+            if (_lastRowSeen && _slots.Count > 0)
+            {
+                int exact = Math.Max(ItemCount ?? 0, _slots.Keys.Max() + 1);
+                return (exact, exact);
+            }
+            int min = Math.Max(ItemCount ?? 0, (TotalRows - 1) * InventoryLayout.Columns + 1);
+            return (min, Math.Max(min, TotalRows * InventoryLayout.Columns));
+        }
+    }
+
     /// <summary>
     /// 每一格的狀態：至少有物品數那麼多格；不算在物品數裡的物品（船隻所有權證）在最後面，看到了才會多出來。
     /// </summary>
     public IReadOnlyList<SlotInfo> Slots(IconBook book)
     {
         int count = Math.Max(ItemCount ?? 0, _slots.Count == 0 ? 0 : _slots.Keys.Max() + 1);
+        if (!_lastRowSeen && EstimatedSlots is (int min, int _))
+        {
+            count = Math.Max(count, min); // 最後一列還沒看到：先列出最少會有的格子，看到之後格數才不會跳
+        }
         List<SlotInfo> result = [];
         for (int i = 0; i < count; i++)
         {

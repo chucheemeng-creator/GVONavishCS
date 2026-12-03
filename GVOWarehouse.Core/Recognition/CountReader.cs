@@ -143,7 +143,16 @@ public sealed class CountReader
             return false;
         }
         string text = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        List<(int Left, int Right)> runs = Runs(image, left, top);
+        // 「4」這類斜線、橫線的數字，有幾直行只有一、兩個點：先用最寬鬆的標準切，切出的個數不對再嚴一點
+        List<(int Left, int Right)> runs = [];
+        for (int minInk = 1; minInk <= 3; minInk++)
+        {
+            runs = Runs(image, left, top, minInk);
+            if (runs.Count == text.Length)
+            {
+                break;
+            }
+        }
         if (runs.Count != text.Length)
         {
             return false;
@@ -234,7 +243,7 @@ public sealed class CountReader
         return d;
     }
 
-    private static bool HasInkColumns(PixelImage image, int left, int top, int from, int to)
+    private static bool HasInkColumns(PixelImage image, int left, int top, int from, int to, int minInk = 3)
     {
         for (int x = Math.Max(from, 0); x <= to; x++)
         {
@@ -246,7 +255,7 @@ public sealed class CountReader
                     ink++;
                 }
             }
-            if (ink >= 3)
+            if (ink >= minInk)
             {
                 return true;
             }
@@ -277,13 +286,13 @@ public sealed class CountReader
     }
 
     // 從右到左，一段一段有筆畫的直行（數字之間至少空一行）
-    private static List<(int Left, int Right)> Runs(PixelImage image, int left, int top)
+    private static List<(int Left, int Right)> Runs(PixelImage image, int left, int top, int minInk)
     {
         List<(int, int)> runs = [];
         int x = RightMost;
         while (x >= LeftMost)
         {
-            if (!HasInkColumns(image, left, top, x, x))
+            if (!HasInkColumns(image, left, top, x, x, minInk))
             {
                 if (runs.Count > 0 && runs[0].Item1 - x > 6)
                 {
@@ -293,7 +302,7 @@ public sealed class CountReader
                 continue;
             }
             int right = x;
-            while (x >= LeftMost && HasInkColumns(image, left, top, x, x))
+            while (x >= LeftMost && HasInkColumns(image, left, top, x, x, minInk))
             {
                 x--;
             }
