@@ -125,7 +125,7 @@ public sealed class CountReader
             edge = nextRight - next.Width + 1;
         }
         // 讀到的數字左邊還有灰白色的筆畫：有不認得的數字，整個數量不算數
-        if (HasInkColumns(image, left, top, edge.Value - 7, edge.Value - 1))
+        if (HasWhiteColumns(image, left, top, edge.Value - 7, edge.Value - 1))
         {
             return new CountReading(true, null);
         }
@@ -247,6 +247,28 @@ public sealed class CountReader
                 }
             }
             if (ink >= 3)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // 這幾直行有沒有數字的筆畫（只算純白 (255,255,255) 的點：數字的筆畫中心一定是純白，
+    // 明亮的圖示背景、選取時變亮的背景不是）。判斷「左邊還有沒學過的數字」用
+    private static bool HasWhiteColumns(PixelImage image, int left, int top, int from, int to)
+    {
+        for (int x = Math.Max(from, 0); x <= to; x++)
+        {
+            int white = 0;
+            for (int y = 0; y < Rows; y++)
+            {
+                if (image.Is(left + x, top + Top + y, 255, 255, 255))
+                {
+                    white++;
+                }
+            }
+            if (white >= 3)
             {
                 return true;
             }

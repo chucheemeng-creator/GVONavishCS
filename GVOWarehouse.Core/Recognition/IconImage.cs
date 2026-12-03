@@ -30,6 +30,8 @@ public sealed class IconImage
         (0, 0, 30, 17), // 左上角的星星、「E」
     ];
 
+    private static readonly bool[] Ring = BuildRing();
+
     private static readonly bool[] Overlay = BuildOverlay();
 
     // 不會被蓋到的點有幾個
@@ -81,7 +83,7 @@ public sealed class IconImage
         int limit = Size * Size / 100; // 1%
         for (int p = 0; p < Size * Size; p++)
         {
-            if (Differs(other, p) && ++different > limit)
+            if (!Ring[p] && Differs(other, p) && ++different > limit)
             {
                 return false;
             }
@@ -119,9 +121,20 @@ public sealed class IconImage
         return d > PixelTolerance;
     }
 
+    // 最外面一圈：選取中的格子，灰框會閃成黃色，邊上一圈的顏色會跟著變，比對時不看
+    private static bool[] BuildRing()
+    {
+        bool[] ring = new bool[Size * Size];
+        for (int i = 0; i < Size; i++)
+        {
+            ring[i] = ring[(Size - 1) * Size + i] = ring[i * Size] = ring[i * Size + Size - 1] = true;
+        }
+        return ring;
+    }
+
     private static bool[] BuildOverlay()
     {
-        bool[] overlay = new bool[Size * Size];
+        bool[] overlay = (bool[])Ring.Clone();
         foreach ((int x0, int y0, int x1, int y1) in OverlayZones)
         {
             for (int y = y0; y <= y1; y++)
@@ -139,9 +152,9 @@ public sealed class IconImage
     {
         long r = 0, g = 0, b = 0;
         int n = 0;
-        for (int y = 0; y <= 14; y++)
+        for (int y = 1; y <= 14; y++)
         {
-            for (int x = 31; x < Size; x++)
+            for (int x = 31; x < Size - 1; x++)
             {
                 int o = (y * Size + x) * 3;
                 r += rgb[o];

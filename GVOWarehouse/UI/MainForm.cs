@@ -70,8 +70,13 @@ public sealed class MainForm : Form
     // 每個角色上一次存檔的內容（一樣就不重複存）
     private readonly Dictionary<string, string> _savedSignature = [];
 
-    // 文字辨識讀過、讀不出來的那一行字（不要每次都再辨識）
-    private readonly HashSet<string> _ocrFailed = [];
+    // 文字辨識讀不出來的那一行字：最多試 3 次（每次的結果一樣，不要每 0.4 秒都再辨識一次）
+    private readonly Dictionary<string, int> _ocrFailed = [];
+    private const int OcrAttempts = 3;
+
+    // 說明欄的名稱讀不出來（要在清單上填）：是哪一格、已經提示過了沒
+    private bool _panelUnread;
+    private int? _hintedSlot;
 
     // 物品名稱 → 說明欄上那一行字（使用者修正名稱時，一起修正記住的文字）
     private readonly Dictionary<string, TextCells> _cellsByName = [];
@@ -376,8 +381,10 @@ public sealed class MainForm : Form
         }
 
         string? capacity = await ResolveAsync(image, view.Capacity, InventoryReader.LabelInk);
-        string? name = await ResolveAsync(image, view.PanelName, InventoryReader.PanelInk);
-        string? category = await ResolveAsync(image, view.PanelCategory, InventoryReader.PanelInk);
+        // 名稱、類別有字形表不認得的字時，先用已經知道的類別、以前記過的名稱對（唯一對得上才算），不行才用文字辨識
+        string? name = await ResolveAsync(image, view.PanelName, InventoryReader.PanelInk, KnownNames());
+        string? category = await ResolveAsync(image, view.PanelCategory, InventoryReader.PanelInk, KnownCategoryNames());
+        _panelUnread = view.PanelName is not null && name is null;
         ItemName? panel = name is null ? null : new ItemName(name, category ?? "");
         if (name is not null && view.PanelName is not null)
         {
@@ -419,30 +426,41 @@ public sealed class MainForm : Form
         }
     }
 
-    // 一行字讀成文字：先用字形、記住的文字，認不出來再用文字辨識（讀到的記起來，下次不用再辨識）
-    private async Task<string?> ResolveAsync(PixelImage image, TextCells? text, Func<PixelImage, int, int, bool> ink)
+    // 一行字讀成文字：先用字形、記住的文字、已知的名稱，認不出來再用文字辨識（讀到的記起來，下次不用再辨識）
+    private async Task<string?> ResolveAsync(PixelImage image, TextCells? text, Func<PixelImage, int, int, bool> ink,
+        IEnumerable<string>? candidates = null)
     {
         if (text is null)
         {
             return null;
         }
-        if (_texts.Resolve(text) is string known)
+        if ((candidates is null ? _texts.Resolve(text) : _texts.ResolveFrom(text, candidates)) is string known)
         {
             return known;
         }
-        if (_ocr is null || _ocrFailed.Contains(text.Key))
+        if (_ocr is null || _ocrFailed.GetValueOrDefault(text.Key) >= OcrAttempts)
         {
             return null;
         }
         string? read = await _ocr.ReadAsync(image, text, ink);
         if (read is null)
         {
-            _ocrFailed.Add(text.Key);
+            _ocrFailed[text.Key] = _ocrFailed.GetValueOrDefault(text.Key) + 1;
             return null;
         }
         _texts.Teach(text, read, confirmed: false);
         return read;
     }
+
+    private IEnumerable<string> KnownNames()
+        => _icons.Entries.SelectMany(e => e.Names.Select(n => n.Name))
+            .Concat(_data.Characters.SelectMany(c => c.Items.Select(i => i.Name)));
+
+    private IEnumerable<string> KnownCategoryNames()
+        => KnownCategories.Names
+            .Concat(_icons.Entries.SelectMany(e => e.Names.Select(n => n.Category)))
+            .Concat(_data.Characters.SelectMany(c => c.Items.Select(i => i.Category)))
+            .Where(c => c != "");
 
     private static PixelImage ToPixelImage(Bitmap bmp)
     {
@@ -588,6 +606,19 @@ public sealed class MainForm : Form
             _slots.EndUpdate();
         }
         _lblProgress.Text = ProgressText(slots);
+
+        // 說明欄的名稱讀不出來：把遊戲裡選取中的那一格選好，使用者直接按「修改名稱…」就是這一格
+        if (_panelUnread && _session.SelectedIndex is int hinted && hinted < _slots.Items.Count && _hintedSlot != hinted)
+        {
+            _hintedSlot = hinted;
+            _slots.SelectedItems.Clear();
+            _slots.Items[hinted].Selected = true;
+            _slots.Items[hinted].EnsureVisible();
+        }
+        else if (!_panelUnread)
+        {
+            _hintedSlot = null;
+        }
     }
 
     private static string StatusText(SlotInfo s) => s.Status switch
@@ -607,6 +638,10 @@ public sealed class MainForm : Form
             return "";
         }
         string head = _session.Character + (_session.ItemCount is int n ? $"：{n}/{_session.Capacity}" : "");
+        if (_panelUnread && _session.SelectedIndex is int selected)
+        {
+            return $"{head}：右邊的物品名稱讀不出來（第 {selected + 1} 格，已經選好了）：請按下面的「修改名稱…」填一次，之後就認得了。";
+        }
         if (_session.WaitingForItemCount)
         {
             return head + "：讀不出左下角的物品數（例如「44/50」），不知道捲到第幾格。請按「填物品數…」填一次。";

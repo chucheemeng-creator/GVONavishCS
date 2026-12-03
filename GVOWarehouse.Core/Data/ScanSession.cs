@@ -120,7 +120,7 @@ public sealed partial class ScanSession(string character)
             return;
         }
 
-        int totalRows = InventoryLayout.TotalRows(view.Thumb, ItemCount);
+        int totalRows = InventoryLayout.TotalRows(view.Thumb, ItemCount, Capacity);
         if (totalRows != TotalRows)
         {
             TotalRows = totalRows;
@@ -209,9 +209,12 @@ public sealed partial class ScanSession(string character)
         return state.Entry;
     }
 
-    /// <summary>每一格都知道名稱和數量了（最後一列也看過了）。</summary>
+    /// <summary>每一格都知道名稱和數量了（最後一列也看過了；左下角的物品數讀不出來也沒關係）。</summary>
     public bool IsComplete(IconBook book)
-        => ItemCount is not null && _lastRowSeen && Slots(book).All(s => s.Status == SlotStatus.Done);
+    {
+        IReadOnlyList<SlotInfo> slots = Slots(book);
+        return _lastRowSeen && slots.Count > 0 && slots.All(s => s.Status == SlotStatus.Done);
+    }
 
     /// <summary>
     /// 使用者指定第 index 格是 name。這個圖示原本只記著一個名稱、和指定的不一樣時，

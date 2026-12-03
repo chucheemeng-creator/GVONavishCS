@@ -79,25 +79,39 @@ public static class InventoryLayout
     /// <summary>
     /// 總共有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
     /// 有些物品不算在物品數裡（船隻所有權證），所以不能只用「44/50」的 44 算；
-    /// 物品數只用來當下限（至少要放得下這麼多物品）。沒有拉桿（只有一頁）時最多 5 列。
+    /// 物品數只用來當下限（至少要放得下這麼多物品）。
+    /// 遊戲的物品最多 50 個、加上船隻所有權證一般不超過 55 個（實測），所以最多 11 列
+    /// （知道格數 capacity 時是「格數加 5」）；拉桿長度差一個點就可能差一列，這個上限能擋掉估計過頭。
+    /// 沒有拉桿（只有一頁）時最多 5 列。
     /// </summary>
-    public static int TotalRows((int Top, int Length)? thumb, int? itemCount)
+    public static int TotalRows((int Top, int Length)? thumb, int? itemCount, int? capacity = null)
     {
         int fromCount = itemCount is int n && n > 0 ? (n + Columns - 1) / Columns : 0;
         if (thumb is not (int _, int length) || length >= TrackLength - 2)
         {
             return Math.Clamp(fromCount, 1, VisibleRows);
         }
-        int estimate = (int)Math.Round(ThumbRowsScale * TrackLength / Math.Max(length, 1) - ThumbRowsOffset);
+        int maxRows = ((capacity ?? DefaultCapacity) + ExtraSlots + Columns - 1) / Columns;
+        int estimate = Math.Min(RawRows(length), Math.Max(maxRows, fromCount));
         return Math.Max(estimate, Math.Max(fromCount, VisibleRows + 1));
     }
+
+    /// <summary>遊戲一般的物品格數（實測）。</summary>
+    public const int DefaultCapacity = 50;
+
+    /// <summary>不算在物品數裡的物品（船隻所有權證）一般最多有幾個（實測）。</summary>
+    public const int ExtraSlots = 5;
+
+    // 只用拉桿長度算的列數（四捨五入）
+    private static int RawRows(int length)
+        => (int)Math.Round(ThumbRowsScale * TrackLength / Math.Max(length, 1) - ThumbRowsOffset);
 
     /// <summary>
     /// 總列數估計得準不準：列數太多時，拉桿長度差一個點就差一列（20 列時一列只差 3 個點），
     /// 這時要有物品數當根據才可信。
     /// </summary>
     public static bool TotalRowsReliable((int Top, int Length)? thumb, int? itemCount)
-        => thumb is null || itemCount is not null || TotalRows(thumb, null) <= 12;
+        => thumb is not (int _, int length) || itemCount is not null || RawRows(length) <= 12;
 
     /// <summary>第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算，totalRows 是總列數（TotalRows）。</summary>
     public static int FirstVisibleRow((int Top, int Length)? thumb, int totalRows)
@@ -148,7 +162,7 @@ public sealed class InventoryReader(CountReader counts)
                 {
                     fx += InventoryLayout.SelectedShift;
                     fy += InventoryLayout.SelectedShift;
-                    if (!IsFrame(image, fx, fy))
+                    if (!IsSelectedFrame(image, fx, fy))
                     {
                         continue; // 空的格子
                     }
@@ -273,6 +287,37 @@ public sealed class InventoryReader(CountReader counts)
         }
         // 裡面不是灰色（避免一大塊灰色的地方被當成很多個灰框）
         return !IsGray179(image, x + size / 2, y + 1) || !IsGray179(image, x + 1, y + size / 2);
+    }
+
+    // 選取中的那一格：框會往右下移 2 個點，而且框的顏色會閃（灰色、黃色 (242,216,0)……），
+    // 所以不比灰色，只要四個邊是同一個很亮的顏色（容許幾個點不一樣）
+    private static bool IsSelectedFrame(PixelImage image, int x, int y)
+    {
+        int size = InventoryLayout.SlotSize;
+        if (x < 0 || y < 0 || x + size > image.Width || y + size > image.Height)
+        {
+            return false;
+        }
+        int sr = image.R(x + size / 2, y), sg = image.G(x + size / 2, y), sb = image.B(x + size / 2, y);
+        if (Math.Max(sr, Math.Max(sg, sb)) < 120)
+        {
+            return false; // 暗的：空的格子（視窗的背景）
+        }
+        bool Same(int px, int py)
+            => Math.Abs(image.R(px, py) - sr) <= 6 && Math.Abs(image.G(px, py) - sg) <= 6 && Math.Abs(image.B(px, py) - sb) <= 6;
+        int wrong = 0;
+        for (int i = 0; i < size; i++)
+        {
+            if (!Same(x + i, y)) wrong++;
+            if (!Same(x + i, y + size - 1)) wrong++;
+            if (!Same(x, y + i)) wrong++;
+            if (!Same(x + size - 1, y + i)) wrong++;
+            if (wrong > MaxFrameErrors)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     // 灰框的顏色（說明欄的灰框有的點是 (178,178,179)，容許差一點）

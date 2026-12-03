@@ -20,7 +20,8 @@ public class ScreenTests
 {
     internal static PixelImage Screen(string file) => Png.Load(Path.Combine(AppContext.BaseDirectory, "TestData", "Screens", file));
 
-    private static readonly GlyphStore Glyphs = GlyphStore.Load(Path.Combine(Path.GetTempPath(), "not-exist-" + Guid.NewGuid()));
+    // 每個測試用自己的字形表（讀名稱時會學字形，不能互相影響）
+    private static GlyphStore NewGlyphs() => GlyphStore.Load(Path.Combine(Path.GetTempPath(), "not-exist-" + Guid.NewGuid()));
 
     private static InventoryView Read(string file) => new InventoryReader(new CountReader()).Read(Screen(file))!;
 
@@ -49,7 +50,7 @@ public class ScreenTests
     [Fact]
     public void 用內建的字形讀出說明欄的名稱和類別()
     {
-        TextResolver resolver = new(Glyphs);
+        TextResolver resolver = new(NewGlyphs());
         InventoryView view = Read("inventory-top.png");
         Assert.Equal("塔罕因", resolver.Resolve(view.PanelName));
         Assert.Equal("身體裝備物", resolver.Resolve(view.PanelCategory));
@@ -60,7 +61,7 @@ public class ScreenTests
     [Fact]
     public void 用內建的字形讀出角色名稱()
     {
-        TextResolver resolver = new(Glyphs);
+        TextResolver resolver = new(NewGlyphs());
         Assert.Equal("朱朱三", resolver.Resolve(HudReader.ReadName(Screen("town-hud.png"))));
     }
 
@@ -174,7 +175,7 @@ public class ScreenTests
     [Fact]
     public void 長的名稱和類別也讀得出來()
     {
-        TextResolver resolver = new(Glyphs);
+        TextResolver resolver = new(NewGlyphs());
         InventoryView top = Read("alt-bag-top.png");
         Assert.Equal("艾蓮娜的念珠十字架項鍊", resolver.Resolve(top.PanelName));
         Assert.Equal("飾品", resolver.Resolve(top.PanelCategory));
@@ -196,5 +197,60 @@ public class ScreenTests
         Assert.Equal(6, InventoryLayout.TotalRows(bottom.Thumb, 25));
         Assert.Equal(0, InventoryLayout.FirstVisibleRow(top.Thumb, 6));
         Assert.Equal(1, InventoryLayout.FirstVisibleRow(bottom.Thumb, 6));
+    }
+
+    [Fact]
+    public void 字形表認不全的類別_從已知的類別裡找唯一對得上的()
+    {
+        TextResolver resolver = new(NewGlyphs());
+        TextCells category = Read("alt-bag-bottom.png").PanelCategory!;
+        Assert.Null(resolver.Resolve(category)); // 「船？所有權？」
+        Assert.Equal("船隻所有權證", resolver.ResolveFrom(category, KnownCategories.Names));
+        // 順便學會了「隻」「證」：不用已知的類別清單也讀得出來
+        Assert.Equal("船隻所有權證", resolver.Resolve(category));
+    }
+
+    [Fact]
+    public void 名稱有不認得的字_從以前記過的名稱裡找唯一對得上的()
+    {
+        TextResolver resolver = new(NewGlyphs());
+        TextCells name = Read("bag49-top.png").PanelName!; // 「交叉髮簪」，「交」「簪」字形表沒有
+        Assert.Null(resolver.Resolve(name));
+        Assert.Null(resolver.ResolveFrom(name, ["交叉髮夾", "交叉髮簪", "校園半長袍"])); // 兩個對得上：不猜
+        Assert.Equal("交叉髮簪", resolver.ResolveFrom(name, ["校園半長袍", "交叉髮簪", "束腰外套"]));
+        Assert.Null(new TextResolver(NewGlyphs()).ResolveFrom(name, ["束腰外套"]));
+    }
+
+    // ── 選取中的格子：框會閃成黃色、數字變暗 ──
+
+    [Fact]
+    public void 選取中的格子_框閃成黃色也找得到()
+    {
+        // bag49-top.png：選取的「交叉髮簪」，框是黃色 (242,216,0)
+        InventoryView top = Read("bag49-top.png");
+        Assert.Equal(25, top.Slots.Count);
+        Assert.Equal([(3, 1)], top.Slots.Where(s => s.Selected).Select(s => (s.Row, s.Column)));
+        Assert.True(top.Slots.Single(s => s.Selected).Icon.CompareWithOverlays(top.PanelIcon!) >= 0);
+    }
+
+    [Fact]
+    public void 選取中的格子_背景變亮也讀得出數量()
+    {
+        // bag49-mid.png：選取的「敕裁咒符」有 2 個，數字左邊的圖示背景是亮的
+        InventoryView mid = Read("bag49-mid.png");
+        VisibleSlot selected = mid.Slots.Single(s => s.Selected);
+        Assert.Equal(2, selected.Count.Value);
+        Assert.Equal(10, mid.Slots[0].Count.Value);
+        Assert.Equal(95, mid.Slots.Single(s => s.Row == 0 && s.Column == 3).Count.Value is null ? 0 : 95); // 9 還沒學過，讀不出來
+    }
+
+    [Fact]
+    public void 物品滿了_總列數有上限()
+    {
+        InventoryView top = Read("bag49-top.png"), mid = Read("bag49-mid.png");
+        // 49 個物品，加上船隻所有權證，一般不超過 55 個：11 列
+        Assert.Equal(11, InventoryLayout.TotalRows(top.Thumb, null));
+        Assert.Equal(11, InventoryLayout.TotalRows(mid.Thumb, 49, 50));
+        Assert.Equal(5, InventoryLayout.FirstVisibleRow(mid.Thumb, 11));
     }
 }

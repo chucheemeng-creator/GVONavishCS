@@ -131,6 +131,56 @@ public sealed class TextResolver
     }
 
     /// <summary>
+    /// 讀出這一行字：先照 Resolve 讀；讀不出來時，用已知的名稱（candidates，例如物品的類別、以前記過的物品名稱）對：
+    /// 字數一樣、認得的字都一樣、而且只有一個名稱對得上時，就是它（並順便把不認得的字學起來）。
+    /// 例如類別「船隻所有權證」，字形表還沒有「隻」「證」，讀到的是「船？所有權？」，已知的名稱裡只有一個對得上。
+    /// </summary>
+    public string? ResolveFrom(TextCells? text, IEnumerable<string> candidates)
+    {
+        if (Resolve(text) is string exact)
+        {
+            return exact;
+        }
+        if (text is null)
+        {
+            return null;
+        }
+        string pattern = _glyphs.Read(text.Cells);
+        int known = pattern.Count(c => c != '？');
+        if (known == 0 || known == pattern.Length)
+        {
+            return null; // 一個字都不認得（沒有根據）、或每個字都認得卻讀不出來（有字形對到不只一個字）
+        }
+        string? found = null;
+        foreach (string candidate in candidates.Distinct())
+        {
+            if (candidate.Length != pattern.Length || !candidate.All(IsFullWidth))
+            {
+                continue;
+            }
+            bool same = true;
+            for (int i = 0; i < pattern.Length && same; i++)
+            {
+                same = pattern[i] == '？' || pattern[i] == candidate[i];
+            }
+            if (!same)
+            {
+                continue;
+            }
+            if (found is not null && found != candidate)
+            {
+                return null; // 不只一個名稱對得上：不猜
+            }
+            found = candidate;
+        }
+        if (found is not null)
+        {
+            Teach(text, found, confirmed: false);
+        }
+        return found;
+    }
+
+    /// <summary>
     /// 記住這一行字是 value（文字辨識讀到的：confirmed＝false；使用者確認的：true）。
     /// 全部是中文字、字數和格數一樣時，順便學不認得的字。
     /// </summary>
