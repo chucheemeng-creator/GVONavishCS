@@ -413,6 +413,9 @@ public class SessionTests
         Assert.Equal("chu1003", data.AccountOf("朱朱一"));
         Assert.Equal("", data.AccountOf("朱朱三"));
 
+        Assert.Equal(["chu1003"], data.AccountNames);
+        Assert.Equal(["朱朱一", "朱朱二"], data.Search("", account: "chu1003").Select(h => h.Character));
+        Assert.Equal(3, data.Search("").Count);
         var hits = data.Search("chu1003");
         Assert.Equal(["朱朱一", "朱朱二"], hits.Select(h => h.Character));
         Assert.All(hits, h => Assert.Equal("chu1003", h.Account));

@@ -100,6 +100,8 @@ public sealed class MainForm : Form
     private readonly ListView _slots = new();
     private readonly TextBox _txtSearch = new();
     private readonly ComboBox _cboFilter = new();
+    private readonly ComboBox _cboAccountFilter = new();
+    private readonly Button _btnAccount = new() { AutoSize = true, Text = "填賬號…" };
     private readonly ListView _results = new();
     private readonly Label _lblResults = new();
     private readonly Label _lblStatus = new();
@@ -181,6 +183,8 @@ public sealed class MainForm : Form
         };
         _cboCharacter.Leave += (_, _) => SetCharacterFromUser(_cboCharacter.Text);
         top.Controls.Add(_cboCharacter);
+        _btnAccount.Click += (_, _) => EditAccount();
+        top.Controls.Add(_btnAccount);
         _lblWindow.AutoSize = true;
         _lblWindow.Margin = new Padding(12, 6, 0, 0);
         top.Controls.Add(_lblWindow);
@@ -204,7 +208,6 @@ public sealed class MainForm : Form
         recordButtons.Controls.Add(MakeButton("修改名稱…", (_, _) => EditName()));
         recordButtons.Controls.Add(MakeButton("填數量…", (_, _) => EditCount()));
         recordButtons.Controls.Add(MakeButton("填物品數…", (_, _) => EditItemCount()));
-        recordButtons.Controls.Add(MakeButton("填賬號…", (_, _) => EditAccount()));
         recordButtons.Controls.Add(MakeButton("先存起來", (_, _) => SaveSession(manual: true)));
         recordButtons.Controls.Add(MakeButton("重新開始", (_, _) => RestartSession()));
         recordButtons.Controls.Add(MakeButton("存下遊戲畫面", (_, _) => SaveScreenshot()));
@@ -226,6 +229,11 @@ public sealed class MainForm : Form
         _cboFilter.Width = 140;
         _cboFilter.SelectedIndexChanged += (_, _) => RefreshResults();
         searchBar.Controls.Add(_cboFilter);
+        searchBar.Controls.Add(new Label { Text = "賬號：", AutoSize = true, Margin = new Padding(12, 6, 0, 0) });
+        _cboAccountFilter.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cboAccountFilter.Width = 120;
+        _cboAccountFilter.SelectedIndexChanged += (_, _) => RefreshResults();
+        searchBar.Controls.Add(_cboAccountFilter);
         searchBar.Controls.Add(MakeButton("刪除這個角色的記錄", (_, _) => DeleteCharacter()));
 
         SetupList(_results, ("物品", 170), ("數量", 55), ("角色", 100), ("賬號", 100), ("類別", 100), ("記錄時間", 125));
@@ -548,6 +556,7 @@ public sealed class MainForm : Form
 
     private void RefreshSlots()
     {
+        UpdateAccountButton();
         if (_session is null)
         {
             _slots.Items.Clear();
@@ -814,7 +823,18 @@ public sealed class MainForm : Form
         {
             SetStatus("存檔失敗：" + ex.Message);
         }
+        UpdateAccountButton();
         RefreshSlots();
+    }
+
+    private void UpdateAccountButton()
+    {
+        string account = _session is null ? "" : _data.AccountOf(_session.Character);
+        string text = account == "" ? "填賬號…" : $"賬號：{account}（改…）";
+        if (_btnAccount.Text != text)
+        {
+            _btnAccount.Text = text;
+        }
     }
 
     private void EditItemCount()
@@ -948,12 +968,23 @@ public sealed class MainForm : Form
         }
         int index = current is null ? 0 : _cboFilter.Items.IndexOf(current);
         _cboFilter.SelectedIndex = index < 0 ? 0 : index;
+
+        string? currentAccount = _cboAccountFilter.SelectedItem as string;
+        _cboAccountFilter.Items.Clear();
+        _cboAccountFilter.Items.Add("（全部）");
+        foreach (string account in _data.AccountNames)
+        {
+            _cboAccountFilter.Items.Add(account);
+        }
+        int accountIndex = currentAccount is null ? 0 : _cboAccountFilter.Items.IndexOf(currentAccount);
+        _cboAccountFilter.SelectedIndex = accountIndex < 0 ? 0 : accountIndex;
     }
 
     private void RefreshResults()
     {
         string? character = _cboFilter.SelectedIndex > 0 ? _cboFilter.SelectedItem as string : null;
-        List<SearchHit> hits = _data.Search(_txtSearch.Text, character);
+        string? account = _cboAccountFilter.SelectedIndex > 0 ? _cboAccountFilter.SelectedItem as string : null;
+        List<SearchHit> hits = _data.Search(_txtSearch.Text, character, account);
         _results.BeginUpdate();
         try
         {

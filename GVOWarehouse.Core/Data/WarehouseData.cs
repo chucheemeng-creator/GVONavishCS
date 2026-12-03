@@ -56,6 +56,9 @@ public sealed class WarehouseData
     /// <summary>角色 → 登入的賬號（一個賬號可以有好幾個角色）。賬號是使用者自己填的，遊戲畫面上看不到。</summary>
     public Dictionary<string, string> Accounts { get; set; } = [];
 
+    /// <summary>記過的賬號（不重複，排好序）。</summary>
+    public IEnumerable<string> AccountNames => Accounts.Values.Distinct().Order(StringComparer.Ordinal);
+
     /// <summary>這個角色登入的賬號；還沒填時是空字串。</summary>
     public string AccountOf(string character) => Accounts.TryGetValue(character, out string? account) ? account : "";
 
@@ -91,9 +94,9 @@ public sealed class WarehouseData
 
     /// <summary>
     /// 搜尋：query 用空白分開的每個詞都要出現在物品名稱、類別、角色名稱或賬號裡（不分大小寫）。
-    /// query 是空的時列出全部。character 不是 null 時只找這個角色。
+    /// query 是空的時列出全部。character、account 不是 null 時只找這個角色、這個賬號的角色。
     /// </summary>
-    public List<SearchHit> Search(string? query, string? character = null)
+    public List<SearchHit> Search(string? query, string? character = null, string? account = null)
     {
         string[] terms = (query ?? "").Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
         List<SearchHit> hits = [];
@@ -103,15 +106,19 @@ public sealed class WarehouseData
             {
                 continue;
             }
-            string account = AccountOf(inv.Character);
+            string accountOfInv = AccountOf(inv.Character);
+            if (account is not null && accountOfInv != account)
+            {
+                continue;
+            }
             foreach (StoredItem item in inv.Items)
             {
                 if (terms.All(t => item.Name.Contains(t, StringComparison.OrdinalIgnoreCase)
                                    || item.Category.Contains(t, StringComparison.OrdinalIgnoreCase)
                                    || inv.Character.Contains(t, StringComparison.OrdinalIgnoreCase)
-                                   || account.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                                   || accountOfInv.Contains(t, StringComparison.OrdinalIgnoreCase)))
                 {
-                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated, account));
+                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated, accountOfInv));
                 }
             }
         }
