@@ -119,6 +119,11 @@ public sealed partial class ScanSession(string character)
             book.Learn(view.PanelIcon, panel);
         }
 
+        if (view.HasPopup)
+        {
+            return; // 說明框蓋住了一部分格子：這個畫面不完整，格子、格數都不更新
+        }
+
         WaitingForItemCount = !InventoryLayout.TotalRowsReliable(view.Thumb, ItemCount);
         if (WaitingForItemCount)
         {

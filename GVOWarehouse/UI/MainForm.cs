@@ -338,7 +338,7 @@ public sealed class MainForm : Form
         }
         IntPtr hwnd = windows[0];
         _window.SetTarget(hwnd);
-        if (!_window.TryGetClientArea(out Rectangle clientArea, out double scale))
+        if (!_window.TryGetClientArea(out _, out double scale))
         {
             _lblWindow.Text = "遊戲視窗縮到最小了";
             return;
@@ -366,14 +366,10 @@ public sealed class MainForm : Form
             ReadHud(image, hwnd);
             return;
         }
-        // 滑鼠停在物品欄上：遊戲會跳出說明框，蓋住後面的格子，畫面讀起來不完整，先不讀（移開就繼續）
-        Point mouse = Cursor.Position;
-        (int ox, int oy) = view.Origin;
-        int gridRight = ox + InventoryLayout.Columns * InventoryLayout.SlotPitch, gridBottom = oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch;
-        int mx = mouse.X - clientArea.Left, my = mouse.Y - clientArea.Top;
-        if (mx >= ox && mx < gridRight && my >= oy && my < gridBottom)
+        if (view.HasPopup)
         {
-            _lblProgress.Text = "滑鼠在物品欄上，暫停讀取（說明框會蓋住格子）。把滑鼠移到物品欄外面就會繼續。";
+            // 滑鼠經過物品時遊戲跳出說明框（有亮色的邊），蓋住後面的格子：這時的畫面不完整，先不讀
+            _lblProgress.Text = "遊戲跳出了說明框（蓋住格子），暫停讀取。滑鼠移開、說明框消失就會繼續。";
             return;
         }
         _lastImage = image;

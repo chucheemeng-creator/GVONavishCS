@@ -375,4 +375,21 @@ public class SessionTests
         session.Apply(bottom, "49/50", null, book);
         Assert.Equal(54, session.Slots(book).Count);
     }
+
+    [Fact]
+    public void 說明框出現時_不更新格子()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱朱三");
+        InventoryView bottom = Read("bag49-bottom.png");
+        session.Apply(Read("bag49-top.png"), "49/50", null, book);
+        session.Apply(bottom, "49/50", null, book);
+        Assert.Equal(54, session.Slots(book).Count);
+        InventoryView popup = new() { Origin = bottom.Origin, Slots = [bottom.Slots[0]], Thumb = bottom.Thumb, HasPopup = true };
+        for (int i = 0; i < ScanSession.StaleViewsToRemove + 5; i++)
+        {
+            session.Apply(popup, "49/50", null, book);
+        }
+        Assert.Equal(54, session.Slots(book).Count);
+    }
 }

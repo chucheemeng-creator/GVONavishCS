@@ -46,6 +46,11 @@ public sealed class InventoryView
     /// <summary>左下角的「44/50」（物品數／格數）。</summary>
     public TextCells? Capacity { get; init; }
 
+    /// <summary>
+    /// 物品欄上有遊戲跳出來的說明框（滑鼠經過物品時）：框是亮色的邊，蓋住後面的格子，這時的畫面不完整。
+    /// </summary>
+    public bool HasPopup { get; init; }
+
     /// <summary>捲軸的拉桿：從軌道頂端算起的位置、長度（遊戲像素）。沒有拉桿（物品不到一頁）時是 null。</summary>
     public (int Top, int Length)? Thumb { get; init; }
 }
@@ -207,6 +212,7 @@ public sealed class InventoryReader(CountReader counts)
             PanelCategory = category,
             Capacity = capacity,
             Thumb = ReadThumb(image, ox, oy),
+            HasPopup = HasPopupBorder(image, ox, oy),
         };
     }
 
@@ -331,6 +337,33 @@ public sealed class InventoryReader(CountReader counts)
     // 灰框的顏色（說明欄的灰框有的點是 (178,178,179)，容許差一點）
     private static bool IsGray179(PixelImage image, int x, int y)
         => Math.Abs(image.R(x, y) - FrameGray) <= 2 && Math.Abs(image.G(x, y) - FrameGray) <= 2 && Math.Abs(image.B(x, y) - FrameGray) <= 2;
+
+    // 說明框的上邊：兩條線（實測每個說明框都一樣）：上面一條 (59,65,93)、下面一條 (75,82,109)，
+    // 至少連續 30 個點。在物品欄和它的右下方找（說明框出現在滑鼠的右下方）
+    private const int PopupMinWidth = 30;
+
+    private static bool NearColor(PixelImage image, int x, int y, int r, int g, int b)
+        => Math.Abs(image.R(x, y) - r) <= 5 && Math.Abs(image.G(x, y) - g) <= 5 && Math.Abs(image.B(x, y) - b) <= 5;
+
+    /// <summary>物品欄上有沒有說明框：ox、oy 是第一格灰框的左上角。</summary>
+    public static bool HasPopupBorder(PixelImage image, int ox, int oy)
+    {
+        int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140);
+        int xStart = Math.Max(0, ox - 8), xEnd = Math.Min(image.Width, ox + InventoryLayout.Columns * InventoryLayout.SlotPitch + 450);
+        for (int y = Math.Max(0, oy - 8); y < yEnd; y++)
+        {
+            int run = 0;
+            for (int x = xStart; x < xEnd; x++)
+            {
+                run = NearColor(image, x, y, 59, 65, 93) && NearColor(image, x, y + 1, 75, 82, 109) ? run + 1 : 0;
+                if (run >= PopupMinWidth)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     // 捲軸拉桿：軌道那一直行，很亮的一段
     private static (int Top, int Length)? ReadThumb(PixelImage image, int ox, int oy)

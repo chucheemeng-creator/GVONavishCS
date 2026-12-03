@@ -286,4 +286,19 @@ public class ScreenTests
         Assert.Equal(24, v.Slots.Count);
         Assert.Equal(1, v.Slots.Count(s => s.Selected));
     }
+
+    [Fact]
+    public void 說明框出現_看得出來()
+    {
+        // 滑鼠經過物品：小的說明框、船的大說明框；沒有說明框的畫面不能誤判
+        // 這幾張是裁過的（沒有右邊的說明欄），讀不了整個視窗，直接給第一格的位置
+        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-item.png"), 39, 46));
+        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-small.png"), 53, 60));
+        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-ship.png"), 53, 71));
+        Assert.False(InventoryReader.HasPopupBorder(Screen("no-popup.png"), 37, 62));
+        foreach (string f in new[] { "inventory-top.png", "inventory-bottom.png", "bag49-top.png", "bag49-mid.png", "bag49-bottom.png", "alt-bag-top.png", "alt-bag-bottom.png" })
+        {
+            Assert.False(Read(f).HasPopup, f);
+        }
+    }
 }
