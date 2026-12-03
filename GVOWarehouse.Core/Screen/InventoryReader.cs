@@ -49,7 +49,13 @@ public sealed class InventoryView
     /// <summary>
     /// 物品欄上有遊戲跳出來的說明框（滑鼠經過物品時）：框是亮色的邊，蓋住後面的格子，這時的畫面不完整。
     /// </summary>
-    public bool HasPopup { get; init; }
+    public bool HasPopup => Popup is not null;
+
+    /// <summary>說明框的位置（左、上、右、下，含；沒有說明框時是 null）。</summary>
+    public (int Left, int Top, int Right, int Bottom)? Popup { get; init; }
+
+    /// <summary>說明框蓋住了捲軸：拉桿讀不準，不能用來算現在捲到第幾列。</summary>
+    public bool ThumbCovered { get; init; }
 
     /// <summary>捲軸的拉桿：從軌道頂端算起的位置、長度（遊戲像素）。沒有拉桿（物品不到一頁）時是 null。</summary>
     public (int Top, int Length)? Thumb { get; init; }
@@ -157,11 +163,18 @@ public sealed class InventoryReader(CountReader counts)
             return null;
         }
         List<VisibleSlot> slots = [];
+        (int Left, int Top, int Right, int Bottom)? popup = FindPopup(image, ox, oy);
         for (int row = 0; row < InventoryLayout.VisibleRows; row++)
         {
             for (int col = 0; col < InventoryLayout.Columns; col++)
             {
                 int fx = ox + col * InventoryLayout.SlotPitch, fy = oy + row * InventoryLayout.SlotPitch;
+                if (popup is (int pl2, int pt2, int pr2, int pb2)
+                    && fx <= pr2 && fx + InventoryLayout.SlotSize + InventoryLayout.SelectedShift >= pl2
+                    && fy <= pb2 && fy + InventoryLayout.SlotSize + InventoryLayout.SelectedShift >= pt2)
+                {
+                    continue; // 說明框蓋住了這一格：不讀
+                }
                 bool selected = false;
                 if (!IsFrame(image, fx, fy))
                 {
@@ -212,7 +225,9 @@ public sealed class InventoryReader(CountReader counts)
             PanelCategory = category,
             Capacity = capacity,
             Thumb = ReadThumb(image, ox, oy),
-            HasPopup = HasPopupBorder(image, ox, oy),
+            Popup = popup,
+            ThumbCovered = popup is (int pl, int pt, int pr, int pb) && pl <= ox + InventoryLayout.ScrollX + 2 && pr >= ox + InventoryLayout.ScrollX - 2
+                && pb >= oy + InventoryLayout.TrackTop && pt <= oy + InventoryLayout.TrackBottom,
         };
     }
 
@@ -342,11 +357,18 @@ public sealed class InventoryReader(CountReader counts)
     // 至少連續 30 個點。在物品欄和它的右下方找（說明框出現在滑鼠的右下方）
     private const int PopupMinWidth = 30;
 
-    private static bool NearColor(PixelImage image, int x, int y, int r, int g, int b)
-        => Math.Abs(image.R(x, y) - r) <= 5 && Math.Abs(image.G(x, y) - g) <= 5 && Math.Abs(image.B(x, y) - b) <= 5;
+    private static bool NearColor(PixelImage image, int x, int y, int r, int g, int b, int tolerance)
+        => Math.Abs(image.R(x, y) - r) <= tolerance && Math.Abs(image.G(x, y) - g) <= tolerance && Math.Abs(image.B(x, y) - b) <= tolerance;
 
-    /// <summary>物品欄上有沒有說明框：ox、oy 是第一格灰框的左上角。</summary>
-    public static bool HasPopupBorder(PixelImage image, int ox, int oy)
+    // 說明框的邊的亮度：比背景（最亮約 50）亮、比格子的灰框（179）暗
+    private static bool IsBorderTone(PixelImage image, int x, int y)
+        => Math.Min(image.R(x, y), Math.Min(image.G(x, y), image.B(x, y))) >= 52 && Math.Max(image.R(x, y), Math.Max(image.G(x, y), image.B(x, y))) <= 160;
+
+    /// <summary>
+    /// 物品欄上的說明框（左、上、右、下，含）；沒有時回傳 null。ox、oy 是第一格灰框的左上角。
+    /// 上邊是兩條線，下邊是一條 (58,64,89) 的線；找不到下邊時（被截掉）當成一直蓋到畫面最下面。
+    /// </summary>
+    public static (int Left, int Top, int Right, int Bottom)? FindPopup(PixelImage image, int ox, int oy)
     {
         int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140);
         int xStart = Math.Max(0, ox - 8), xEnd = Math.Min(image.Width, ox + InventoryLayout.Columns * InventoryLayout.SlotPitch + 450);
@@ -355,14 +377,42 @@ public sealed class InventoryReader(CountReader counts)
             int run = 0;
             for (int x = xStart; x < xEnd; x++)
             {
-                run = NearColor(image, x, y, 59, 65, 93) && NearColor(image, x, y + 1, 75, 82, 109) ? run + 1 : 0;
-                if (run >= PopupMinWidth)
+                run = NearColor(image, x, y, 58, 65, 89, 6) && NearColor(image, x, y + 1, 75, 82, 108, 6) ? run + 1 : 0;
+                if (run < PopupMinWidth)
                 {
-                    return true;
+                    continue;
                 }
+                // 說明框是半透明的，後面的圖示會透出來，上邊的線斷成好幾段：往兩邊接到邊的顏色（亮度中等）消失為止
+                int right = x, left = x - run + 1;
+                while (right + 1 < image.Width && IsBorderTone(image, right + 1, y))
+                {
+                    right++;
+                }
+                while (left - 1 >= 0 && IsBorderTone(image, left - 1, y))
+                {
+                    left--;
+                }
+                int bottom = image.Height - 1;
+                for (int by = y + 8; by < image.Height; by++)
+                {
+                    int count = 0;
+                    for (int bx = left; bx <= right; bx++)
+                    {
+                        if (NearColor(image, bx, by, 58, 64, 89, 10))
+                        {
+                            count++;
+                        }
+                    }
+                    if (count >= (right - left + 1) / 2)
+                    {
+                        bottom = by;
+                        break;
+                    }
+                }
+                return (left - 1, y, right + 2, bottom);
             }
         }
-        return false;
+        return null;
     }
 
     // 捲軸拉桿：軌道那一直行，很亮的一段

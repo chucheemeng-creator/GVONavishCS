@@ -377,7 +377,7 @@ public class SessionTests
     }
 
     [Fact]
-    public void 說明框出現時_不更新格子()
+    public void 說明框出現時_只有被蓋住的格子不更新()
     {
         IconBook book = new();
         ScanSession session = new("朱朱三");
@@ -385,7 +385,15 @@ public class SessionTests
         session.Apply(Read("bag49-top.png"), "49/50", null, book);
         session.Apply(bottom, "49/50", null, book);
         Assert.Equal(54, session.Slots(book).Count);
-        InventoryView popup = new() { Origin = bottom.Origin, Slots = [bottom.Slots[0]], Thumb = bottom.Thumb, HasPopup = true };
+        // 說明框蓋住最後一列後面 3 格（沒有蓋到捲軸）：看得到的格子照常讀，被蓋住的不當成空的
+        InventoryView popup = new()
+        {
+            Origin = bottom.Origin,
+            Slots = [.. bottom.Slots.Where(s => !(s.Row == 4 && s.Column >= 1))],
+            Thumb = bottom.Thumb,
+            Popup = (bottom.Origin.X + 56, bottom.Origin.Y + 4 * 56 + 10, bottom.Origin.X + 56 * 4, bottom.Origin.Y + 4 * 56 + 60),
+        };
+        Assert.False(popup.ThumbCovered);
         for (int i = 0; i < ScanSession.StaleViewsToRemove + 5; i++)
         {
             session.Apply(popup, "49/50", null, book);

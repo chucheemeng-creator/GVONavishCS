@@ -366,10 +366,10 @@ public sealed class MainForm : Form
             ReadHud(image, hwnd);
             return;
         }
-        if (view.HasPopup)
+        if (view.ThumbCovered)
         {
-            // 滑鼠經過物品時遊戲跳出說明框（有亮色的邊），蓋住後面的格子：這時的畫面不完整，先不讀
-            _lblProgress.Text = "遊戲跳出了說明框（蓋住格子），暫停讀取。滑鼠移開、說明框消失就會繼續。";
+            // 說明框蓋住了捲軸，不知道捲到第幾列：這個畫面先不讀（框消失就繼續）
+            _lblProgress.Text = "遊戲跳出了說明框（蓋住捲軸），暫停讀取。說明框消失就會繼續。";
             return;
         }
         _lastImage = image;

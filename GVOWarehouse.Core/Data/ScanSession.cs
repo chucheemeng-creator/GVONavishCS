@@ -119,9 +119,9 @@ public sealed partial class ScanSession(string character)
             book.Learn(view.PanelIcon, panel);
         }
 
-        if (view.HasPopup)
+        if (view.ThumbCovered)
         {
-            return; // 說明框蓋住了一部分格子：這個畫面不完整，格子、格數都不更新
+            return; // 說明框蓋住了捲軸：不知道捲到第幾列，這個畫面先不用
         }
 
         WaitingForItemCount = !InventoryLayout.TotalRowsReliable(view.Thumb, ItemCount);
@@ -169,7 +169,8 @@ public sealed partial class ScanSession(string character)
             // 滑鼠停在物品上時會跳出說明框，蓋住最後幾格（看起來像空的）：不能一次沒看到就刪，
             // 要連續很多次（約 16 秒）看到的最後一格都一樣，才當成物品真的少了
             int last = visible.Count > 0 ? visible.Max() : -1;
-            if (last >= 0 && _slots.Keys.Any(k => k > last))
+            // （說明框蓋住了一部分格子時，看不到的格子不是空的，不能拿來判斷）
+            if (!view.HasPopup && last >= 0 && _slots.Keys.Any(k => k > last))
             {
                 _staleViews = last == _staleLast ? _staleViews + 1 : 1;
                 _staleLast = last;

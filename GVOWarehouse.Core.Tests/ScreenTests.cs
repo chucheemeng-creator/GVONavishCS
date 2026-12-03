@@ -292,10 +292,14 @@ public class ScreenTests
     {
         // 滑鼠經過物品：小的說明框、船的大說明框；沒有說明框的畫面不能誤判
         // 這幾張是裁過的（沒有右邊的說明欄），讀不了整個視窗，直接給第一格的位置
-        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-item.png"), 39, 46));
-        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-small.png"), 53, 60));
-        Assert.True(InventoryReader.HasPopupBorder(Screen("popup-ship.png"), 53, 71));
-        Assert.False(InventoryReader.HasPopupBorder(Screen("no-popup.png"), 37, 62));
+        var small = InventoryReader.FindPopup(Screen("popup-small.png"), 53, 60);
+        Assert.Equal((220, 282, 500, 333), small);
+        var item = InventoryReader.FindPopup(Screen("popup-item.png"), 39, 46);
+        Assert.NotNull(item);
+        Assert.Equal(268, item!.Value.Top);
+        Assert.Equal(319, item.Value.Bottom);
+        Assert.NotNull(InventoryReader.FindPopup(Screen("popup-ship.png"), 53, 71));
+        Assert.Null(InventoryReader.FindPopup(Screen("no-popup.png"), 37, 62));
         foreach (string f in new[] { "inventory-top.png", "inventory-bottom.png", "bag49-top.png", "bag49-mid.png", "bag49-bottom.png", "alt-bag-top.png", "alt-bag-bottom.png" })
         {
             Assert.False(Read(f).HasPopup, f);
