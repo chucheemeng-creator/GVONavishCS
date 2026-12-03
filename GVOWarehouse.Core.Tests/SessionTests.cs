@@ -256,17 +256,19 @@ public class SessionTests
         data.Put(new CharacterInventory { Character = "朱朱兆", Items = [] });
         Assert.Single(data.Search("白虎"));
 
-        string path = Path.Combine(Path.GetTempPath(), $"warehouse-{Guid.NewGuid()}.json");
+        string folder = Path.Combine(Path.GetTempPath(), $"warehouse-{Guid.NewGuid()}");
         try
         {
-            data.Save(path);
-            WarehouseData loaded = WarehouseData.Load(path);
+            WarehouseStore store = new(folder);
+            store.Save(data, "朱朱三");
+            store.Save(data, "朱朱兆");
+            WarehouseData loaded = new WarehouseStore(folder).Load(Path.Combine(folder, "none.json"));
             Assert.Equal(2, loaded.Characters.Count);
             Assert.Equal(4, loaded.Find("朱朱三")!.Items.Single(i => i.Name == "白虎頭").Count);
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(folder, recursive: true);
         }
     }
 
@@ -421,20 +423,120 @@ public class SessionTests
         Assert.All(hits, h => Assert.Equal("chu1003", h.Account));
 
         // 存檔再讀回來；清掉賬號、刪除角色
-        string path = Path.Combine(Path.GetTempPath(), "wh-" + Guid.NewGuid() + ".json");
+        string folder = Path.Combine(Path.GetTempPath(), "wh-" + Guid.NewGuid());
         try
         {
-            data.Save(path);
-            WarehouseData loaded = WarehouseData.Load(path);
+            WarehouseStore store = new(folder);
+            foreach (string c in new[] { "朱朱一", "朱朱二", "朱朱三" })
+            {
+                store.Save(data, c);
+            }
+            WarehouseData loaded = new WarehouseStore(folder).Load(Path.Combine(folder, "none.json"));
             Assert.Equal("chu1003", loaded.AccountOf("朱朱二"));
             loaded.SetAccount("朱朱二", "");
             Assert.Equal("", loaded.AccountOf("朱朱二"));
-            Assert.True(loaded.Remove("朱朱一"));
+            new WarehouseStore(folder).Delete(loaded, "朱朱一");
             Assert.Equal("", loaded.AccountOf("朱朱一"));
+            // 掃描結果（沒有賬號）蓋上去時，原本的賬號保留
+            data.Put(new CharacterInventory { Character = "朱朱一", Items = [] });
+            Assert.Equal("chu1003", data.AccountOf("朱朱一"));
         }
         finally
         {
-            File.Delete(path);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static string TempFolder() => Path.Combine(Path.GetTempPath(), "wh-" + Guid.NewGuid());
+
+    [Fact]
+    public void 每個角色一個檔案_存壞一個不影響其他()
+    {
+        string folder = TempFolder();
+        try
+        {
+            WarehouseData data = new();
+            data.Put(new CharacterInventory { Character = "朱朱一", Items = [new StoredItem { Name = "A", Count = 1, Slots = 1 }] });
+            data.Put(new CharacterInventory { Character = "朱朱/二", Items = [new StoredItem { Name = "B", Count = 2, Slots = 1 }] });
+            WarehouseStore store = new(folder);
+            store.Save(data, "朱朱一");
+            store.Save(data, "朱朱/二"); // 檔名不能用的字換成 _
+            Assert.Equal(2, store.Files.Count());
+            data.Find("朱朱一")!.Items[0].Count = 5;
+            store.Save(data, "朱朱一");
+            Assert.True(File.Exists(store.PathOf("朱朱一") + ".bak")); // 換掉前留了上一版
+
+            // 弄壞一個檔案：改名保留，其他角色照常
+            File.WriteAllText(store.PathOf("朱朱一"), "{ 壞掉了");
+            WarehouseStore again = new(folder);
+            WarehouseData loaded = again.Load(Path.Combine(folder, "none.json"));
+            Assert.Single(loaded.Characters);
+            Assert.Equal("朱朱/二", loaded.Characters[0].Character);
+            Assert.Single(again.Problems);
+            Assert.Single(Directory.GetFiles(store.CharactersFolder, "*.broken-*"));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 舊版的單一檔案_拆開_舊檔保留()
+    {
+        string folder = TempFolder();
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string legacy = Path.Combine(folder, "GVOWarehouse.json");
+            File.WriteAllText(legacy, """
+                { "Characters": [ { "Character": "朱朱一", "Items": [ { "Name": "A", "Count": 3, "Slots": 1 } ] },
+                                  { "Character": "朱朱二", "Items": [] } ],
+                  "Accounts": { "朱朱一": "chu1003" } }
+                """);
+            WarehouseStore store = new(folder);
+            WarehouseData data = store.Load(legacy);
+            Assert.Equal(2, data.Characters.Count);
+            Assert.Equal("chu1003", data.AccountOf("朱朱一"));
+            Assert.False(File.Exists(legacy));
+            Assert.True(File.Exists(legacy + ".migrated"));
+            Assert.Equal(2, store.Files.Count());
+
+            // 再開一次：從各角色的檔案讀，賬號還在
+            WarehouseData again = new WarehouseStore(folder).Load(legacy);
+            Assert.Equal("chu1003", again.AccountOf("朱朱一"));
+            Assert.Equal(3, again.Find("朱朱一")!.Items[0].Count);
+
+            // 刪除角色：檔案搬到 removed
+            new WarehouseStore(folder).Delete(again, "朱朱二");
+            Assert.Single(Directory.GetFiles(Path.Combine(folder, "Characters", "removed")));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 每天備份一次_留十四天()
+    {
+        string folder = TempFolder();
+        Directory.CreateDirectory(folder);
+        try
+        {
+            string file = Path.Combine(folder, "a.json");
+            File.WriteAllText(file, "1");
+            string root = Path.Combine(folder, "backups");
+            Assert.True(DailyBackup.Run(folder, [file], root, new DateTime(2026, 12, 1)));
+            File.WriteAllText(file, "2");
+            Assert.False(DailyBackup.Run(folder, [file], root, new DateTime(2026, 12, 1))); // 同一天不再備份
+            Assert.Equal("1", File.ReadAllText(Path.Combine(root, "20261201", "a.json")));
+            Assert.True(DailyBackup.Run(folder, [file], root, new DateTime(2026, 12, 20))); // 超過 14 天的舊備份刪掉
+            Assert.Equal(["20261220"], Directory.GetDirectories(root).Select(Path.GetFileName));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
         }
     }
 }

@@ -34,6 +34,9 @@ public sealed class CharacterInventory
     public int? ItemCount { get; set; }
     public int? Capacity { get; set; }
 
+    /// <summary>這個角色登入的賬號（使用者自己填的；一個賬號可以有好幾個角色）。</summary>
+    public string Account { get; set; } = "";
+
     /// <summary>有幾格沒讀到名稱或數量（存的時候還沒讀完）。</summary>
     public int Unresolved { get; set; }
 
@@ -45,7 +48,7 @@ public sealed record SearchHit(string Character, string Name, string Category, i
 
 public sealed class WarehouseData
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
         WriteIndented = true,
@@ -53,42 +56,44 @@ public sealed class WarehouseData
 
     public List<CharacterInventory> Characters { get; set; } = [];
 
-    /// <summary>角色 → 登入的賬號（一個賬號可以有好幾個角色）。賬號是使用者自己填的，遊戲畫面上看不到。</summary>
+    /// <summary>舊版（所有角色存在同一個檔案）才有：角色 → 賬號。新版賬號存在各角色自己的檔案裡。</summary>
     public Dictionary<string, string> Accounts { get; set; } = [];
 
     /// <summary>記過的賬號（不重複，排好序）。</summary>
-    public IEnumerable<string> AccountNames => Accounts.Values.Distinct().Order(StringComparer.Ordinal);
+    public IEnumerable<string> AccountNames => Characters.Select(c => c.Account).Where(a => a != "").Distinct().Order(StringComparer.Ordinal);
 
     /// <summary>這個角色登入的賬號；還沒填時是空字串。</summary>
-    public string AccountOf(string character) => Accounts.TryGetValue(character, out string? account) ? account : "";
+    public string AccountOf(string character) => Find(character)?.Account ?? "";
 
-    /// <summary>記下這個角色登入的賬號（空白的話清掉）。</summary>
-    public void SetAccount(string character, string? account)
+    /// <summary>
+    /// 記下這個角色登入的賬號（空白的話清掉）。這個角色還沒有記錄時，先建一個沒有物品的。
+    /// 回傳這個角色的記錄（給呼叫端存檔）。
+    /// </summary>
+    public CharacterInventory SetAccount(string character, string? account)
     {
-        account = (account ?? "").Trim();
-        if (account == "")
+        CharacterInventory inv = Find(character) ?? new CharacterInventory { Character = character, Updated = DateTime.MinValue };
+        inv.Account = (account ?? "").Trim();
+        if (!Characters.Contains(inv))
         {
-            Accounts.Remove(character);
+            Put(inv);
         }
-        else
-        {
-            Accounts[character] = account;
-        }
+        return inv;
     }
 
     /// <summary>換掉（或新增）這個角色的清單。</summary>
     public void Put(CharacterInventory inventory)
     {
+        // 賬號是使用者自己填的，掃描的結果裡沒有：沿用原本記的
+        if (inventory.Account == "" && Find(inventory.Character) is CharacterInventory old)
+        {
+            inventory.Account = old.Account;
+        }
         Characters.RemoveAll(c => c.Character == inventory.Character);
         Characters.Add(inventory);
         Characters.Sort((a, b) => string.CompareOrdinal(a.Character, b.Character));
     }
 
-    public bool Remove(string character)
-    {
-        bool removed = Characters.RemoveAll(c => c.Character == character) > 0;
-        return Accounts.Remove(character) || removed;
-    }
+    public bool Remove(string character) => Characters.RemoveAll(c => c.Character == character) > 0;
 
     public CharacterInventory? Find(string character) => Characters.Find(c => c.Character == character);
 
@@ -106,7 +111,7 @@ public sealed class WarehouseData
             {
                 continue;
             }
-            string accountOfInv = AccountOf(inv.Character);
+            string accountOfInv = inv.Account;
             if (account is not null && accountOfInv != account)
             {
                 continue;
@@ -125,7 +130,10 @@ public sealed class WarehouseData
         return [.. hits.OrderBy(h => h.Name, StringComparer.Ordinal).ThenBy(h => h.Character, StringComparer.Ordinal)];
     }
 
-    /// <summary>讀取（檔案不存在時是空的）。檔案壞掉時丟出例外，由呼叫端決定怎麼處理。</summary>
+    /// <summary>
+    /// 讀舊版的檔案（所有角色在同一個檔案裡）；檔案不存在時是空的。檔案壞掉時丟出例外。
+    /// 新版每個角色一個檔案，見 WarehouseStore。
+    /// </summary>
     public static WarehouseData Load(string path)
     {
         if (!File.Exists(path))
@@ -134,16 +142,20 @@ public sealed class WarehouseData
         }
         WarehouseData data = JsonSerializer.Deserialize<WarehouseData>(File.ReadAllText(path), JsonOptions) ?? new WarehouseData();
         data.Characters.RemoveAll(c => c is null || string.IsNullOrWhiteSpace(c.Character));
-        data.Accounts = (data.Accounts ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
-            .ToDictionary(p => p.Key, p => p.Value.Trim());
         foreach (CharacterInventory c in data.Characters)
         {
             c.Items ??= [];
             c.Items.RemoveAll(i => i is null || string.IsNullOrWhiteSpace(i.Name));
+            c.Account = (c.Account ?? "").Trim();
         }
+        foreach ((string character, string account) in data.Accounts ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(character) && !string.IsNullOrWhiteSpace(account))
+            {
+                data.SetAccount(character, account);
+            }
+        }
+        data.Accounts = [];
         return data;
     }
-
-    /// <summary>存檔（先寫暫存檔再換掉原檔）。存不了時丟出例外。</summary>
-    public void Save(string path) => AtomicFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
 }

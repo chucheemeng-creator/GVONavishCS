@@ -13,7 +13,8 @@ public static class AtomicFile
     /// 用 write 把內容寫到「path.tmp」，成功後換掉 path。失敗時丟出例外，原檔維持原樣。
     /// 不管成功或失敗，最後都會把暫存檔清掉（例如防毒軟體鎖住原檔、換檔失敗時，不會留下 .tmp）。
     /// </summary>
-    public static void Write(string path, Action<string> write)
+    /// <param name="keepBackup">true 時，換掉原檔前把原檔留成「path.bak」（只留最近一份）；預設不留。</param>
+    public static void Write(string path, Action<string> write, bool keepBackup = false)
     {
         string tmp = path + ".tmp";
         try
@@ -26,7 +27,7 @@ public static class AtomicFile
             }
             if (File.Exists(path))
             {
-                File.Replace(tmp, path, null);
+                File.Replace(tmp, path, keepBackup ? path + ".bak" : null);
             }
             else
             {
@@ -46,8 +47,8 @@ public static class AtomicFile
         }
     }
 
-    public static void WriteAllText(string path, string text)
+    public static void WriteAllText(string path, string text, bool keepBackup = false)
     {
-        Write(path, tmp => File.WriteAllText(tmp, text));
+        Write(path, tmp => File.WriteAllText(tmp, text), keepBackup);
     }
 }

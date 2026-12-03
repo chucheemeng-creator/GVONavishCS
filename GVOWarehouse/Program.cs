@@ -18,6 +18,15 @@ internal static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         // 跟隨 Windows 的淺色／深色設定（深色只支援 Windows 11）
         Application.SetColorMode(SupportsDarkMode ? SystemColorMode.System : SystemColorMode.Classic);
+        // 同時開兩個，兩個會各自存檔、互相蓋掉資料：只讓開一個
+        string id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant())))[..16];
+        using System.Threading.Mutex mutex = new(initiallyOwned: true, "GVOWarehouse-" + id, out bool first);
+        if (!first)
+        {
+            MessageBox.Show("倉庫管理已經開著了（同時開兩個，記錄會互相蓋掉）。", "倉庫管理");
+            return;
+        }
         Application.Run(new MainForm());
     }
 }

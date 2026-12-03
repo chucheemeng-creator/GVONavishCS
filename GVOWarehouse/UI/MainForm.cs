@@ -55,6 +55,7 @@ public sealed class MainForm : Form
     private readonly InventoryReader _reader;
     private readonly IconBook _icons;
     private readonly WarehouseData _data;
+    private readonly WarehouseStore _store;
 
     // 讀不了的檔案（壞掉、被鎖住）：這次不存，以免蓋掉原檔
     private readonly HashSet<string> _readOnly = [];
@@ -108,12 +109,22 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
+        // 學來的東西（字形、記住的文字、數字）：檔案壞了先改名保留，再從空的開始（不然下次存檔就把壞的原檔蓋掉了）
+        CheckJson(GlyphsPath);
+        CheckJson(TextsPath);
+        CheckJson(DigitsPath);
         _glyphs = GlyphStore.Load(GlyphsPath);
         _texts = TextResolver.Load(_glyphs, TextsPath);
         _counts = CountReader.Load(DigitsPath);
         _reader = new InventoryReader(_counts);
         _icons = LoadOrEmpty(IconsPath, IconBook.Load, () => new IconBook());
-        _data = LoadOrEmpty(DataPath, WarehouseData.Load, () => new WarehouseData());
+        _store = new WarehouseStore(Path.GetDirectoryName(DataPath)!);
+        _data = _store.Load(DataPath);
+        _loadProblems.AddRange(_store.Problems);
+        // 每天第一次開：把資料檔備份一份（留最近 14 天）
+        string baseFolder = Path.GetDirectoryName(DataPath)!;
+        DailyBackup.Run(baseFolder, _store.Files.Concat([IconsPath, TextsPath, GlyphsPath, DigitsPath]),
+            Path.Combine(baseFolder, "backups"), DateTime.Now);
 
         BuildUi();
         UpdateTitle();
@@ -126,6 +137,32 @@ public sealed class MainForm : Form
             _timer.Stop();
             SaveStores(force: true);
         };
+    }
+
+    // 檔案不是正常的 JSON：改名保留（連改名都不行時這次不存這個檔）
+    private void CheckJson(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+        try
+        {
+            using System.Text.Json.JsonDocument _ = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
+        {
+            string? backup = BrokenFile.Preserve(path);
+            if (backup is null)
+            {
+                _readOnly.Add(path);
+                _loadProblems.Add($"{Path.GetFileName(path)} 讀不了（{ex.Message}），這次不會存檔。");
+            }
+            else
+            {
+                _loadProblems.Add($"{Path.GetFileName(path)} 讀不了，已改名為 {Path.GetFileName(backup)}，從空的開始。");
+            }
+        }
     }
 
     // 讀檔：壞掉時把原檔改名保留、從空的開始；連改名都不行時這次不存檔
@@ -813,10 +850,10 @@ public sealed class MainForm : Form
         {
             return;
         }
-        _data.SetAccount(_session.Character, text);
+        CharacterInventory inv = _data.SetAccount(_session.Character, text);
         try
         {
-            _data.Save(DataPath);
+            _store.Save(_data, inv.Character);
             SetStatus(text.Trim() == "" ? $"清掉了 {_session.Character} 的賬號。" : $"記下了：{_session.Character} 的賬號是 {text.Trim()}。");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -888,15 +925,15 @@ public sealed class MainForm : Form
         {
             return;
         }
-        if (_readOnly.Contains(DataPath))
+        if (_store.IsLocked(inv.Character))
         {
-            SetStatus($"{Path.GetFileName(DataPath)} 讀不了，這次不存檔（以免蓋掉原檔）。");
+            SetStatus($"{inv.Character} 的檔案讀不了，這次不存檔（以免蓋掉原檔）。");
             return;
         }
         try
         {
             _data.Put(inv);
-            _data.Save(DataPath);
+            _store.Save(_data, inv.Character);
             _savedSignature[inv.Character] = signature;
             RefreshCharacterList();
             int total = inv.Items.Sum(i => i.Count);
@@ -923,9 +960,18 @@ public sealed class MainForm : Form
             {
                 _icons.SaveIfDirty(IconsPath);
             }
-            _texts.SaveIfDirty(TextsPath);
-            _counts.SaveIfDirty(DigitsPath);
-            _glyphs.SaveIfDirty(GlyphsPath, force);
+            if (!_readOnly.Contains(TextsPath))
+            {
+                _texts.SaveIfDirty(TextsPath);
+            }
+            if (!_readOnly.Contains(DigitsPath))
+            {
+                _counts.SaveIfDirty(DigitsPath);
+            }
+            if (!_readOnly.Contains(GlyphsPath))
+            {
+                _glyphs.SaveIfDirty(GlyphsPath, force);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1023,11 +1069,11 @@ public sealed class MainForm : Form
         {
             return;
         }
-        if (_data.Remove(character))
+        if (_data.Find(character) is not null)
         {
             try
             {
-                _data.Save(DataPath);
+                _store.Delete(_data, character);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
