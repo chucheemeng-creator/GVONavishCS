@@ -55,10 +55,21 @@ public sealed class IconBook
     /// <summary>遊戲檔案裡的圖示和名稱（讀到了才有）：自己學的記錄裡找不到時用它。</summary>
     public GameIcons? Game { get; private set; }
 
+    /// <summary>正在讀遊戲檔案（還沒讀好）：這段時間也不自動學圖示。</summary>
+    public bool GameLoading { get; set; }
+
+    /// <summary>
+    /// 要不要自動從說明欄學圖示：沒有遊戲檔案、也沒在讀的時候才要。
+    /// 有遊戲檔案時，圖示和名稱以遊戲為準（不認得的圖示本來就不該有）；
+    /// 而且共用圖示的物品被學成一個名稱，會讓同圖示的其他物品也被認成它。使用者自己改名稱、指定名稱時照樣會記。
+    /// </summary>
+    public bool LearnsFromPanel => Game is null && !GameLoading;
+
     /// <summary>讀到遊戲的圖示了（或換了遊戲資料夾）。</summary>
     public void AttachGame(GameIcons? game)
     {
         Game = game;
+        GameLoading = false;
         Version++; // 格子的比對結果要重來
     }
 
@@ -111,6 +122,12 @@ public sealed class IconBook
             }
             entry.Names.Clear();
             entry.Names.AddRange(fixedNames);
+            // 和遊戲的記錄完全一樣的：不用另外記（遊戲的就夠了）
+            if (fixedNames.Count == gameEntry.Names.Count && fixedNames.TrueForAll(gameEntry.Names.Contains))
+            {
+                _entries.Remove(entry);
+                repaired++;
+            }
         }
         if (repaired > 0)
         {

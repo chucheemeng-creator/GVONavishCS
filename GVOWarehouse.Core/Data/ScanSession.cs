@@ -117,7 +117,10 @@ public sealed partial class ScanSession(string character)
         if (view.PanelIcon is not null && panel is not null)
         {
             panel = book.CheckWithGame(view.PanelIcon, panel); // 文字辨識讀錯時，用遊戲檔案裡的名稱
-            book.Learn(view.PanelIcon, panel);
+            if (book.LearnsFromPanel)
+            {
+                book.Learn(view.PanelIcon, panel);
+            }
         }
 
         if (view.ThumbCovered)

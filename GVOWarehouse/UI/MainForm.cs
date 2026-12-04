@@ -893,6 +893,7 @@ public sealed class MainForm : Form
     private void StartLoadingGameIcons(string folder)
     {
         IconBook book = _icons;
+        book.GameLoading = true;
         Dictionary<IconEntry, IconEntry?> matches = [];
         _iconsTask = Task.Run(() =>
         {
@@ -916,6 +917,7 @@ public sealed class MainForm : Form
             ? (null, task.Exception?.GetBaseException().Message, [])
             : task.Result;
         _gameIcons = icons;
+        _icons.GameLoading = false; // 讀不到遊戲檔案時，恢復自己學
         int repaired = icons is null ? 0 : _icons.RepairFromGame(icons, matches);
         _icons.AttachGame(icons);
         UpdateFontButton();

@@ -346,10 +346,35 @@ public sealed class GameIconsTests : IDisposable
         Assert.False(icons.IsValidCategory("船隻所"));
 
         int repaired = book.RepairFromGame(icons, book.MatchWithGame(icons));
-        Assert.Equal(2, repaired);
-        Assert.Equal([new ItemName("白虎頭盔", "頭部裝備物")], book.Entries.Single(e => e.Icon.SameAs(Slot(2))).Names);
+        Assert.Equal(4, repaired); // 頭盔：類別、名稱（2 筆）；裙裝和頭盔修好後和遊戲的記錄一樣：不用另外記（2 筆）
+        Assert.DoesNotContain(book.Entries, e => e.Icon.SameAs(Slot(2)));
+        Assert.DoesNotContain(book.Entries, e => e.Icon.SameAs(Slot(1)));
+        Assert.Null(book.Match(Slot(2))); // 還沒接上遊戲檔案：自己的記錄裡沒有了
+        book.AttachGame(icons);
+        Assert.Equal("白虎頭盔", book.Match(Slot(2))!.Names[0].Name); // 改用遊戲的
         Assert.Equal(["Rum 酒", "遊戲沒寫的名字"], book.Entries.Single(e => e.Icon.SameAs(Slot(5))).Names.Select(n => n.Name));
         Assert.Equal([new ItemName("遊戲裡沒有的", "亂碼")], book.Entries.Single(e => e.Icon.SameAs(Slot(99))).Names);
         Assert.Equal(0, book.RepairFromGame(icons, book.MatchWithGame(icons)));
+    }
+
+    [Fact]
+    public void 有遊戲檔案時_說明欄不再自動學圖示()
+    {
+        GameIcons icons = Build();
+        IconBook book = new();
+        Assert.True(book.LearnsFromPanel);
+        book.GameLoading = true;
+        Assert.False(book.LearnsFromPanel);
+        book.AttachGame(icons);
+        Assert.False(book.LearnsFromPanel);
+        book.AttachGame(null); // 讀不到遊戲檔案：恢復自己學
+        Assert.True(book.LearnsFromPanel);
+    }
+
+    [Fact]
+    public void 名稱頭尾的邊線不算字()
+    {
+        Assert.Equal("速射砲18門", NameCleaner.Clean("丨速射砲18門"));
+        Assert.Equal("蒸汽船", NameCleaner.Clean("丨蒸汽船丿"));
     }
 }
