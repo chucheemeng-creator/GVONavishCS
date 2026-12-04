@@ -128,6 +128,9 @@ public sealed class TextResolver
     /// <summary>字形表（存檔用）。</summary>
     public GlyphStore Glyphs => _glyphs;
 
+    /// <summary>遊戲字庫（讀到了才有）：有了它，英文字母、數字（半形字）和全形字混在一起的行也能直接讀。</summary>
+    public GameFont? Font { get; set; }
+
     /// <summary>記住的整行文字有新的、還沒存檔。</summary>
     public bool Dirty { get; private set; }
 
@@ -142,7 +145,8 @@ public sealed class TextResolver
         {
             return known;
         }
-        return _glyphs.ReadExact(text.Cells);
+        return _glyphs.ReadExact(text.Cells)
+            ?? (Font is null ? null : LineDecoder.Decode(text, _glyphs, Font));
     }
 
     /// <summary>
