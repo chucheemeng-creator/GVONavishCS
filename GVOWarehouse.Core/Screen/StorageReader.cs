@@ -58,8 +58,14 @@ public sealed class StoragePane
     public (int Top, int Length)? Thumb { get; init; }
 }
 
+/// <summary>滑鼠停在收藏的物品上時跳出來的名稱框：停在哪一格（船長袋或檔案夾、第幾列第幾欄）、名稱那一行字。</summary>
+public sealed record StorageTooltip(bool InFolder, int Row, int Column, TextCells Name);
+
 public sealed class StorageView
 {
+    /// <summary>名稱框（滑鼠沒有停在物品上時是 null）。</summary>
+    public StorageTooltip? Tooltip { get; init; }
+
     /// <summary>船長袋第一格灰框的左上角。</summary>
     public required (int X, int Y) Origin { get; init; }
     public required StoragePane Bag { get; init; }
@@ -184,15 +190,45 @@ public sealed class StorageReader(CountReader counts)
         {
             return null;
         }
+        (int Left, int Top, int Right, int Bottom)? popup = InventoryReader.FindPopup(image, ox, oy, StorageLayout.FolderOffsetY, PopupTolerance);
         return new StorageView
         {
             Origin = (ox, oy),
-            Bag = ReadPane(image, ox, oy),
-            Folder = ReadPane(image, ox, oy + StorageLayout.FolderOffsetY),
+            Bag = ReadPane(image, ox, oy, popup),
+            Folder = ReadPane(image, ox, oy + StorageLayout.FolderOffsetY, popup),
+            Tooltip = popup is null ? null : ReadTooltip(image, ox, oy, popup.Value),
         };
     }
 
-    private StoragePane ReadPane(PixelImage image, int ox, int oy)
+    // 收藏視窗的名稱框比持有物品的說明框顏色淡一點，找邊線的容許差大一點
+    private const int PopupTolerance = 12;
+
+    // 名稱那一行字（第一行，前面有個小圖示）：框的左邊往右 29 點、上邊往下 6 點（實測）
+    private const int TooltipNameX = 29, TooltipNameY = 6, TooltipNameMaxCells = 12;
+
+    // 名稱框在被停著的那一格的正下方：左邊和格子的左邊差不多、上邊比格子的下邊低幾個點
+    private static StorageTooltip? ReadTooltip(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom) popup)
+    {
+        for (int pane = 0; pane < 2; pane++)
+        {
+            for (int row = 0; row < StorageLayout.VisibleRows; row++)
+            {
+                for (int col = 0; col < StorageLayout.Columns; col++)
+                {
+                    int fx = ox + col * InventoryLayout.SlotPitch, fy = oy + pane * StorageLayout.FolderOffsetY + row * InventoryLayout.SlotPitch;
+                    int gap = popup.Top - (fy + InventoryLayout.SlotSize);
+                    if (Math.Abs(popup.Left - fx) <= 3 && gap is >= 0 and <= 14
+                        && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, TooltipNameMaxCells, InventoryReader.PanelInk) is TextCells name)
+                    {
+                        return new StorageTooltip(pane == 1, row, col, name);
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private StoragePane ReadPane(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom)? popup)
     {
         List<VisibleSlot> slots = [];
         for (int row = 0; row < StorageLayout.VisibleRows; row++)
@@ -200,6 +236,11 @@ public sealed class StorageReader(CountReader counts)
             for (int col = 0; col < StorageLayout.Columns; col++)
             {
                 int fx = ox + col * InventoryLayout.SlotPitch, fy = oy + row * InventoryLayout.SlotPitch;
+                if (popup is (int pl, int pt, int pr, int pb)
+                    && fx <= pr && fx + InventoryLayout.SlotSize >= pl && fy <= pb && fy + InventoryLayout.SlotSize >= pt)
+                {
+                    continue; // 名稱框蓋住了這一格：不讀
+                }
                 if (!InventoryReader.IsFrame(image, fx, fy))
                 {
                     continue; // 空的格子（選取中的格子灰框會移位，收藏視窗沒有選取，不處理）

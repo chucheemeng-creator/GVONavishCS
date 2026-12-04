@@ -578,6 +578,14 @@ public sealed class MainForm : Form
             // 剛打開收藏視窗：顯示還沒記完的那一塊（都完了就顯示船長袋）
             ChoosePlace(!bag.IsComplete(_icons) || folder.IsComplete(_icons) ? "船長袋" : "檔案夾", fromScreen: true);
         }
+        // 滑鼠停在某一格上，跳出名稱框：名稱框寫的就是這一格（共用圖示的物品靠這個分，不用手填）
+        if (view.Tooltip is StorageTooltip tip && _texts.Resolve(tip.Name) is string tipName)
+        {
+            ScanSession target = tip.InFolder ? folder : bag;
+            int index = (target.FirstVisibleRow + tip.Row) * StorageLayout.Columns + tip.Column;
+            string category = target.EntryFor(index, _icons)?.Names.FirstOrDefault(n => n.Name == tipName)?.Category ?? "";
+            target.AssignFromTooltip(index, new ItemName(tipName, category));
+        }
         RefreshSlots();
         foreach (ScanSession s in new[] { bag, folder })
         {
@@ -849,9 +857,9 @@ public sealed class MainForm : Form
     {
         SlotStatus.Done => "",
         SlotStatus.NotSeen => "還沒看到（捲下去）",
-        SlotStatus.NewIcon => "沒看過：在遊戲裡點一下這一格（收藏視窗裡按「修改名稱…」填）",
+        SlotStatus.NewIcon => "沒看過：在遊戲裡點一下這一格（收藏視窗：滑鼠停在這一格上，或按「修改名稱…」填）",
         SlotStatus.SharedIcon => s.CandidateCount > 6
-            ? $"同一個圖示有 {s.CandidateCount} 種物品：在遊戲裡點一下這一格（收藏視窗裡按「修改名稱…」填名稱）"
+            ? $"同一個圖示有 {s.CandidateCount} 種物品：在遊戲裡點一下這一格（收藏視窗：滑鼠停在這一格上，或按「修改名稱…」填）"
             : $"同一個圖示記著 {s.CandidateCount} 種（{string.Join("、", (s.Candidates ?? []).Select(n => n.Name))}）：在遊戲裡點一下這一格",
         SlotStatus.UnknownCount => "數量讀不出來：按兩下填數量",
         _ => "",
@@ -888,7 +896,7 @@ public sealed class MainForm : Form
         }
         string total = _session.EstimatedSlots is (int lo, int hi) && !(_session.IsLastRowSeen) ? $"（一共 {lo}～{hi} 格）" : "";
         List<string> todo = [];
-        if (click > 0) todo.Add(_session.Place == "" ? $"{click} 格要在遊戲裡點一下" : $"{click} 格要按「修改名稱…」填名稱（收藏視窗看不到說明欄）");
+        if (click > 0) todo.Add(_session.Place == "" ? $"{click} 格要在遊戲裡點一下" : $"{click} 格要把滑鼠停在那一格上（讀跳出來的名稱框），或按「修改名稱…」填名稱");
         if (notSeen > 0) todo.Add($"{notSeen} 格還沒看到（用滾輪捲下去）");
         if (count > 0) todo.Add($"{count} 格要填數量");
         return head + total + $"：已認得 {done} 格；" + string.Join("、", todo) + "。";

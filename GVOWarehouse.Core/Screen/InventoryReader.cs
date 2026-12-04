@@ -411,16 +411,16 @@ public sealed class InventoryReader(CountReader counts)
     /// 物品欄上的說明框（左、上、右、下，含）；沒有時回傳 null。ox、oy 是第一格灰框的左上角。
     /// 上邊是兩條線，下邊是一條 (58,64,89) 的線；找不到下邊時（被截掉）當成一直蓋到畫面最下面。
     /// </summary>
-    public static (int Left, int Top, int Right, int Bottom)? FindPopup(PixelImage image, int ox, int oy)
+    public static (int Left, int Top, int Right, int Bottom)? FindPopup(PixelImage image, int ox, int oy, int extraHeight = 0, int tolerance = 6)
     {
-        int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140);
+        int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140 + extraHeight);
         int xStart = Math.Max(0, ox - 8), xEnd = Math.Min(image.Width, ox + InventoryLayout.Columns * InventoryLayout.SlotPitch + 450);
         for (int y = Math.Max(0, oy - 8); y < yEnd; y++)
         {
             int run = 0;
             for (int x = xStart; x < xEnd; x++)
             {
-                run = NearColor(image, x, y, 58, 65, 89, 6) && NearColor(image, x, y + 1, 75, 82, 108, 6) ? run + 1 : 0;
+                run = NearColor(image, x, y, 58, 65, 89, tolerance) && NearColor(image, x, y + 1, 75, 82, 108, tolerance) ? run + 1 : 0;
                 if (run < PopupMinWidth)
                 {
                     continue;
@@ -441,7 +441,7 @@ public sealed class InventoryReader(CountReader counts)
                     int count = 0;
                     for (int bx = left; bx <= right; bx++)
                     {
-                        if (NearColor(image, bx, by, 58, 64, 89, 10))
+                        if (NearColor(image, bx, by, 58, 64, 89, Math.Max(10, tolerance + 4)))
                         {
                             count++;
                         }

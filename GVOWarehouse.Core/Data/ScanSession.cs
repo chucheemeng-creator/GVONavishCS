@@ -402,6 +402,17 @@ public sealed partial class ScanSession(string character, string place = "")
     public IconEntry? EntryFor(int index, IconBook book)
         => _slots.TryGetValue(index, out SlotState? state) ? EntryOf(state, book) : null;
 
+    /// <summary>
+    /// 滑鼠停在收藏視窗第 index 格上，跳出來的名稱框寫著 name：這一格就是它（同一個圖示有好幾種物品時只能這樣分）。
+    /// </summary>
+    public void AssignFromTooltip(int index, ItemName name)
+    {
+        if (_slots.TryGetValue(index, out SlotState? state))
+        {
+            state.Assigned = name;
+        }
+    }
+
     /// <summary>使用者填了第 index 格的數量（讀不出來的時候）。</summary>
     public void SetCount(int index, int count)
     {

@@ -66,6 +66,47 @@ public class StorageTests
     }
 
     [Fact]
+    public void 滑鼠停在格子上_名稱框在格子下面_讀得到停在哪一格()
+    {
+        PixelImage image = Window(2, 8);
+        // 名稱框：上邊兩條線（左邊和格子對齊、比格子的下邊低 6 點），名稱那一行有字
+        int left = BagX + InventoryLayout.SlotPitch, top = BagY + 48 + 6;
+        for (int x = left; x < left + 200; x++)
+        {
+            SetPixel(image, x, top, 62, 71, 96);
+            SetPixel(image, x, top + 1, 78, 88, 113);
+        }
+        for (int y = top + 6; y < top + 22; y++)
+        {
+            for (int x = left + 29; x < left + 29 + 14; x++)
+            {
+                SetPixel(image, x, y, 255, 255, 255);
+            }
+        }
+        StorageTooltip? tip = new StorageReader(new CountReader()).Read(image)!.Tooltip;
+        Assert.NotNull(tip);
+        Assert.False(tip!.InFolder);
+        Assert.Equal(0, tip.Row);
+        Assert.Equal(1, tip.Column);
+
+        ScanSession bag = new("朱朱三", "船長袋");
+        IconBook book = new();
+        bag.ApplyStorage(new StorageReader(new CountReader()).Read(image)!.Bag, null, book);
+        bag.AssignFromTooltip(1, new ItemName("寵物用玩具集", "消耗物品"));
+        Assert.Equal("寵物用玩具集", bag.Slots(book)[1].Name?.Name);
+
+        Assert.Null(new StorageReader(new CountReader()).Read(Window(2, 8))!.Tooltip); // 沒有名稱框
+    }
+
+    private static void SetPixel(PixelImage image, int x, int y, byte r, byte g, byte b)
+    {
+        int o = y * image.Stride + x * 4;
+        image.Data[o] = b;
+        image.Data[o + 1] = g;
+        image.Data[o + 2] = r;
+    }
+
+    [Fact]
     public void 格子的編號是列乘四加欄_不認得的圖示要使用者填名稱()
     {
         StorageView view = new StorageReader(new CountReader()).Read(Window(2, 8))!;
