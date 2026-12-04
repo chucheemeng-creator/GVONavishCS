@@ -44,6 +44,7 @@ public sealed class MainForm : Form
     private static string TextsPath => Folder.PathOf("GVOWarehouse.Texts.json");
     private static string GlyphsPath => Folder.PathOf("GVOWarehouse.Glyphs.json");
     private static string DigitsPath => Folder.PathOf("GVOWarehouse.Digits.json");
+    private static string WindowPath => Folder.PathOf("GVOWarehouse.Window.txt");
     private static string GameFolderPath => Folder.PathOf("GVOWarehouse.GameFolder.txt");
 
     private readonly GameWindow _window = new();
@@ -147,8 +148,58 @@ public sealed class MainForm : Form
         {
             _closing = true;
             _timer.Stop();
+            SaveWindowBounds();
             SaveStores(force: true);
         };
+    }
+
+    // 記住視窗的大小和位置（關掉時存在 GVOWarehouse.Window.txt：x y 寬 高 是否最大化）；
+    // 下次開時放回去。位置已經不在任何螢幕上（拔掉了螢幕、換了解析度）時不用，照預設的位置
+    private void SaveWindowBounds()
+    {
+        try
+        {
+            Rectangle b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            AtomicFile.WriteAllText(WindowPath,
+                string.Create(CultureInfo.InvariantCulture, $"{b.X} {b.Y} {b.Width} {b.Height} {(WindowState == FormWindowState.Maximized ? 1 : 0)}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 存不了：下次用預設的
+        }
+    }
+
+    private void RestoreWindowBounds()
+    {
+        try
+        {
+            if (!File.Exists(WindowPath))
+            {
+                return;
+            }
+            string[] parts = File.ReadAllText(WindowPath).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 4 || !parts.Take(4).All(p => int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            {
+                return;
+            }
+            int[] n = [.. parts.Take(4).Select(p => int.Parse(p, CultureInfo.InvariantCulture))];
+            Rectangle saved = new(n[0], n[1], Math.Max(n[2], MinimumSize.Width), Math.Max(n[3], MinimumSize.Height));
+            // 標題列至少要有一塊在螢幕上，才拖得動
+            Rectangle title = new(saved.X, saved.Y, saved.Width, 30);
+            if (!System.Windows.Forms.Screen.AllScreens.Any(sc => Rectangle.Intersect(sc.WorkingArea, title) is { Width: >= 100, Height: >= 15 }))
+            {
+                return;
+            }
+            Bounds = saved;
+            if (parts.Length >= 5 && parts[4] == "1")
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 讀不了：用預設的
+        }
     }
 
     // 檔案不是正常的 JSON：改名保留（連改名都不行時這次不存這個檔）
@@ -209,6 +260,7 @@ public sealed class MainForm : Form
         Size = new Size(720, 640);
         StartPosition = FormStartPosition.Manual;
         Location = new Point(System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea.Right - Width - 20 ?? 100, 60);
+        RestoreWindowBounds(); // 上次關掉時的大小和位置
 
         // 上方：角色、遊戲視窗
         FlowLayoutPanel top = new()

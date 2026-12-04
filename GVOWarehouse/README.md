@@ -68,6 +68,7 @@
 | `GVOWarehouse.Texts.json` | 文字辨識讀過、或你修改過的名稱 |
 | `GVOWarehouse.Glyphs.json` | 另外學到的字形（內建字形表沒有的字；有遊戲字庫時以字庫為準） |
 | `GVOWarehouse.GameFolder.txt` | 遊戲安裝的資料夾（找遊戲字庫用） |
+| `GVOWarehouse.Window.txt` | 視窗上次關掉時的位置和大小（下次開時放回去；不在任何螢幕上時用預設位置） |
 | `GVOWarehouse.Digits.json` | 學到的數字 |
 | `screens\` | 「存下遊戲畫面」存的圖 |
 
