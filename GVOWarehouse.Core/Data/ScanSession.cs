@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using GVODiscoverySync.Recognition;
 using GVOWarehouse.Recognition;
 using GVOWarehouse.Screen;
 
@@ -39,7 +40,7 @@ public enum SlotStatus
 /// <summary>介面上顯示的一格。</summary>
 public sealed record SlotInfo(int Index, ItemName? Name, int? Count, SlotStatus Status, int CandidateCount, IReadOnlyList<ItemName>? Candidates = null);
 
-public sealed partial class ScanSession(string character)
+public sealed partial class ScanSession(string character, string place = "")
 {
     private sealed class SlotState(IconImage icon)
     {
@@ -54,6 +55,9 @@ public sealed partial class ScanSession(string character)
     private readonly Dictionary<int, SlotState> _slots = [];
 
     public string Character { get; } = character;
+
+    /// <summary>記錄的是哪裡的物品：空字串是持有物品，或是「船長袋」「檔案夾」（收藏視窗）。</summary>
+    public string Place { get; } = place;
 
     /// <summary>物品數、格數（左下角的「44/50」；還沒讀到時是 null）。</summary>
     public int? ItemCount { get; private set; }
@@ -192,6 +196,67 @@ public sealed partial class ScanSession(string character)
             {
                 _lastRowSeen = true;
             }
+        }
+    }
+
+
+    private readonly Dictionary<int, int> _emptyViews = [];
+
+    /// <summary>
+    /// 套用收藏視窗裡的一塊（船長袋或檔案夾；這個記錄的 Place 要對得上）。
+    /// 格數從「收藏數 2/ 2」讀，捲軸算出第幾列；沒有說明欄，名稱只能靠圖示、或使用者指定。
+    /// </summary>
+    public void ApplyStorage(StoragePane pane, GameFont? font, IconBook book)
+    {
+        if (StorageReader.ReadCapacity(pane, font) is (int items, int capacity) && capacity > 0 && items <= capacity)
+        {
+            ItemCount = items;
+            Capacity = capacity;
+        }
+        int totalRows = StorageLayout.TotalRows(Capacity);
+        TotalRows = totalRows;
+        FirstVisibleRow = StorageLayout.FirstVisibleRow(pane.Thumb, totalRows);
+        SelectedIndex = null;
+        WaitingForItemCount = false;
+        List<int> visible = [];
+        foreach (VisibleSlot slot in pane.Slots)
+        {
+            int index = (FirstVisibleRow + slot.Row) * StorageLayout.Columns + slot.Column;
+            visible.Add(index);
+            _emptyViews.Remove(index);
+            if (!_slots.TryGetValue(index, out SlotState? state) || !state.Icon.SameAs(slot.Icon))
+            {
+                state = new SlotState(slot.Icon);
+                _slots[index] = state;
+            }
+            state.Count = slot.Count;
+        }
+        VisibleIndexes = visible;
+        // 看得到的兩列裡空著的格子：之前的記錄（物品拿出來了）要連續很多次都是空的才刪（滑鼠停著的說明框會蓋住格子）
+        for (int r = 0; r < StorageLayout.VisibleRows; r++)
+        {
+            for (int c = 0; c < StorageLayout.Columns; c++)
+            {
+                int index = (FirstVisibleRow + r) * StorageLayout.Columns + c;
+                if (visible.Contains(index) || !_slots.ContainsKey(index))
+                {
+                    continue;
+                }
+                int n = _emptyViews.GetValueOrDefault(index) + 1;
+                if (n >= StaleViewsToRemove)
+                {
+                    _slots.Remove(index);
+                    _emptyViews.Remove(index);
+                }
+                else
+                {
+                    _emptyViews[index] = n;
+                }
+            }
+        }
+        if (FirstVisibleRow + StorageLayout.VisibleRows >= totalRows)
+        {
+            _lastRowSeen = true;
         }
     }
 
@@ -366,7 +431,7 @@ public sealed partial class ScanSession(string character)
             }
             if (!byName.TryGetValue(slot.Name.Name, out StoredItem? item))
             {
-                item = new StoredItem { Name = slot.Name.Name, Category = slot.Name.Category };
+                item = new StoredItem { Name = slot.Name.Name, Category = slot.Name.Category, Place = Place };
                 byName[slot.Name.Name] = item;
                 inv.Items.Add(item);
             }

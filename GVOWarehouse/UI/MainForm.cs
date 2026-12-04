@@ -55,6 +55,7 @@ public sealed class MainForm : Form
     private readonly TextResolver _texts;
     private readonly CountReader _counts;
     private readonly InventoryReader _reader;
+    private readonly StorageReader _storageReader;
     private readonly IconBook _icons;
     private readonly WarehouseData _data;
     private readonly WarehouseStore _store;
@@ -66,6 +67,13 @@ public sealed class MainForm : Form
     // 每個角色這次開程式以來的記錄（切換角色再切回來，進度還在）
     private readonly Dictionary<string, ScanSession> _sessions = [];
     private ScanSession? _session;
+
+    // 收藏視窗的船長袋、檔案夾：各角色各一個記錄（鍵是「地點|角色」）。_session 是目前顯示的那一個
+    private readonly Dictionary<string, ScanSession> _placeSessions = [];
+    private string _place = "";
+    private string _lastWindowKind = "";
+    private readonly ComboBox _cboPlace = new();
+    private static readonly string[] Places = ["", "船長袋", "檔案夾"];
 
     // 每個遊戲視窗上一次讀到的角色名稱（遊戲多開時，各視窗各自記）
     private readonly Dictionary<IntPtr, string> _characterByWindow = [];
@@ -129,6 +137,7 @@ public sealed class MainForm : Form
         _texts = TextResolver.Load(_glyphs, TextsPath);
         _counts = CountReader.Load(DigitsPath);
         _reader = new InventoryReader(_counts);
+        _storageReader = new StorageReader(_counts);
         _icons = LoadOrEmpty(IconsPath, IconBook.Load, () => new IconBook());
         LoadSavedFont(); // 要在讀完圖示記錄之後：讀遊戲圖示時會用到它
         _store = new WarehouseStore(Path.GetDirectoryName(DataPath)!);
@@ -284,6 +293,13 @@ public sealed class MainForm : Form
         };
         _cboCharacter.Leave += (_, _) => SetCharacterFromUser(_cboCharacter.Text);
         top.Controls.Add(_cboCharacter);
+        top.Controls.Add(new Label { Text = "顯示：", AutoSize = true, Margin = new Padding(8, 6, 0, 0) });
+        _cboPlace.DropDownStyle = ComboBoxStyle.DropDownList;
+        _cboPlace.Width = 90;
+        _cboPlace.Items.AddRange(["持有物品", "船長袋", "檔案夾"]);
+        _cboPlace.SelectedIndex = 0;
+        _cboPlace.SelectedIndexChanged += (_, _) => ChoosePlace(Places[Math.Max(_cboPlace.SelectedIndex, 0)]);
+        top.Controls.Add(_cboPlace);
         _btnAccount.Click += (_, _) => EditAccount();
         top.Controls.Add(_btnAccount);
         _btnFont.Click += (_, _) => ChooseGameFolder();
@@ -294,7 +310,7 @@ public sealed class MainForm : Form
         top.Controls.Add(_lblWindow);
 
         // 記錄分頁
-        TabPage record = new("記錄持有物品");
+        TabPage record = new("記錄");
         _lblProgress.Dock = DockStyle.Top;
         _lblProgress.AutoSize = false;
         _lblProgress.Height = 56;
@@ -478,8 +494,19 @@ public sealed class MainForm : Form
         InventoryView? view = _reader.Read(image);
         if (view is null)
         {
+            if (_storageReader.Read(image) is StorageView storage)
+            {
+                ReadStorage(image, hwnd, storage);
+                return;
+            }
+            _lastWindowKind = "";
             ReadHud(image, hwnd);
             return;
+        }
+        if (_lastWindowKind != "inventory")
+        {
+            _lastWindowKind = "inventory";
+            ChoosePlace("", fromScreen: true); // 打開的是持有物品：顯示持有物品
         }
         if (view.ThumbCovered)
         {
@@ -511,16 +538,104 @@ public sealed class MainForm : Form
         {
             _cellsByName[name] = view.PanelName;
         }
-        _session.Apply(view, capacity, panel, _icons);
+        ScanSession inventory = GetSession(_session.Character, "");
+        inventory.Apply(view, capacity, panel, _icons);
         RefreshSlots();
-        if (_session.IsComplete(_icons))
+        if (inventory.IsComplete(_icons))
         {
-            SaveSession(manual: false);
+            SaveSessionOf(inventory, manual: false);
+        }
+    }
+
+    // 收藏視窗（船長袋、檔案夾）：兩塊一起讀；名稱靠圖示認，認不出來（同一個圖示有很多物品）的要使用者在清單上填
+    private void ReadStorage(PixelImage image, IntPtr hwnd, StorageView view)
+    {
+        UpdateCharacterFromHud(image, hwnd);
+        if (_characterByWindow.TryGetValue(hwnd, out string? known) && _session?.Character != known)
+        {
+            SwitchCharacter(known);
+        }
+        if (_session is null)
+        {
+            _lblProgress.Text = "還不知道是哪個角色：先關掉收藏視窗，讓程式看到畫面左上角的角色名稱；或在上面選角色、打角色名稱。";
+            return;
+        }
+        // 沒有遊戲字庫、或讀不到「收藏數 2/ 2」：不確定這是收藏視窗（也不知道有幾格、捲到哪裡），不記
+        if (StorageReader.ReadCapacity(view.Bag, _font) is null && StorageReader.ReadCapacity(view.Folder, _font) is null)
+        {
+            _lblProgress.Text = _font is null
+                ? "收藏視窗要有遊戲字庫才讀得準：請按上面的「遊戲字庫…」選遊戲資料夾。"
+                : "讀不到收藏視窗的「收藏數」，這個畫面先不記。";
+            return;
+        }
+        string character = _session.Character;
+        ScanSession bag = GetSession(character, "船長袋"), folder = GetSession(character, "檔案夾");
+        bag.ApplyStorage(view.Bag, _font, _icons);
+        folder.ApplyStorage(view.Folder, _font, _icons);
+        if (_lastWindowKind != "storage")
+        {
+            _lastWindowKind = "storage";
+            // 剛打開收藏視窗：顯示還沒記完的那一塊（都完了就顯示船長袋）
+            ChoosePlace(!bag.IsComplete(_icons) || folder.IsComplete(_icons) ? "船長袋" : "檔案夾", fromScreen: true);
+        }
+        RefreshSlots();
+        foreach (ScanSession s in new[] { bag, folder })
+        {
+            if (s.IsComplete(_icons))
+            {
+                SaveSessionOf(s, manual: false);
+            }
+        }
+    }
+
+    private ScanSession GetSession(string character, string place)
+    {
+        if (place == "")
+        {
+            if (!_sessions.TryGetValue(character, out ScanSession? inventory))
+            {
+                _sessions[character] = inventory = new ScanSession(character);
+            }
+            return inventory;
+        }
+        string key = place + "|" + character;
+        if (!_placeSessions.TryGetValue(key, out ScanSession? session))
+        {
+            _placeSessions[key] = session = new ScanSession(character, place);
+        }
+        return session;
+    }
+
+    private void ChoosePlace(string place, bool fromScreen = false)
+    {
+        _place = place;
+        int index = Array.IndexOf(Places, place);
+        if (_cboPlace.SelectedIndex != index)
+        {
+            _cboPlace.SelectedIndex = index; // 會再呼叫一次 ChoosePlace，下面照常做
+            return;
+        }
+        if (_session is not null)
+        {
+            SwitchCharacter(_session.Character);
         }
     }
 
     // 持有物品沒打開：讀左上角的角色名稱
     private void ReadHud(PixelImage image, IntPtr hwnd)
+    {
+        UpdateCharacterFromHud(image, hwnd);
+        if (_session is null)
+        {
+            _lblProgress.Text = "認不出畫面左上角的角色名稱：請在上面選角色、或打角色名稱（打過一次就會記住）。";
+        }
+        else
+        {
+            _lblProgress.Text = $"{_session.Character}：在遊戲裡打開「持有物品」或「收藏」。";
+        }
+    }
+
+    private void UpdateCharacterFromHud(PixelImage image, IntPtr hwnd)
     {
         TextCells? hud = HudReader.ReadName(image);
         string? character = _texts.Resolve(hud);
@@ -536,14 +651,6 @@ public sealed class MainForm : Form
             {
                 SwitchCharacter(character);
             }
-        }
-        if (_session is null)
-        {
-            _lblProgress.Text = "認不出畫面左上角的角色名稱：請在上面選角色、或打角色名稱（打過一次就會記住）。";
-        }
-        else
-        {
-            _lblProgress.Text = $"{_session.Character}：在遊戲裡打開「持有物品」。";
         }
     }
 
@@ -612,12 +719,7 @@ public sealed class MainForm : Form
         {
             return;
         }
-        if (!_sessions.TryGetValue(character, out ScanSession? session))
-        {
-            session = new ScanSession(character);
-            _sessions[character] = session;
-        }
-        _session = session;
+        _session = GetSession(character, _place);
         if (_cboCharacter.Text != character && !_cboCharacter.Focused)
         {
             _cboCharacter.Text = character;
@@ -747,8 +849,10 @@ public sealed class MainForm : Form
     {
         SlotStatus.Done => "",
         SlotStatus.NotSeen => "還沒看到（捲下去）",
-        SlotStatus.NewIcon => "沒看過：在遊戲裡點一下這一格",
-        SlotStatus.SharedIcon => $"同一個圖示記著 {s.CandidateCount} 種（{string.Join("、", (s.Candidates ?? []).Select(n => n.Name))}）：在遊戲裡點一下這一格",
+        SlotStatus.NewIcon => "沒看過：在遊戲裡點一下這一格（收藏視窗裡按「修改名稱…」填）",
+        SlotStatus.SharedIcon => s.CandidateCount > 6
+            ? $"同一個圖示有 {s.CandidateCount} 種物品：在遊戲裡點一下這一格（收藏視窗裡按「修改名稱…」填名稱）"
+            : $"同一個圖示記著 {s.CandidateCount} 種（{string.Join("、", (s.Candidates ?? []).Select(n => n.Name))}）：在遊戲裡點一下這一格",
         SlotStatus.UnknownCount => "數量讀不出來：按兩下填數量",
         _ => "",
     };
@@ -760,18 +864,19 @@ public sealed class MainForm : Form
             return "";
         }
         string account = _data.AccountOf(_session.Character);
-        string head = _session.Character + (account == "" ? "" : $"（賬號 {account}）") + (_session.ItemCount is int n ? $"：{n}/{_session.Capacity}" : "");
+        string head = _session.Character + (account == "" ? "" : $"（賬號 {account}）") + (_session.Place == "" ? "" : $"的{_session.Place}")
+            + (_session.ItemCount is int n ? $"：{n}/{_session.Capacity}" : "");
         if (_panelUnread && _session.SelectedIndex is int selected)
         {
             return $"{head}：右邊的物品名稱讀不出來（第 {selected + 1} 格，已經選好了）：請按下面的「修改名稱…」填一次，之後就認得了。";
         }
-        if (_session.WaitingForItemCount)
+        if (_session.WaitingForItemCount && _session.Place == "")
         {
             return head + "：讀不出左下角的物品數（例如「44/50」），不知道捲到第幾格。請按「填物品數…」填一次。";
         }
         if (slots.Count == 0)
         {
-            return head + "：在遊戲裡打開「持有物品」。";
+            return head + (_session.Place == "" ? "：在遊戲裡打開「持有物品」。" : "：在遊戲裡打開「收藏」視窗。");
         }
         int done = slots.Count(s => s.Status == SlotStatus.Done);
         int click = slots.Count(s => s.Status is SlotStatus.NewIcon or SlotStatus.SharedIcon);
@@ -779,11 +884,11 @@ public sealed class MainForm : Form
         int count = slots.Count(s => s.Status == SlotStatus.UnknownCount);
         if (_session.IsComplete(_icons))
         {
-            return head + $"：全部讀完了（{slots.Count} 格），已自動儲存。可以換下一個角色。";
+            return head + $"：全部讀完了（{slots.Count} 格），已自動儲存。" + (_session.Place == "" ? "可以換下一個角色。" : "");
         }
         string total = _session.EstimatedSlots is (int lo, int hi) && !(_session.IsLastRowSeen) ? $"（一共 {lo}～{hi} 格）" : "";
         List<string> todo = [];
-        if (click > 0) todo.Add($"{click} 格要在遊戲裡點一下");
+        if (click > 0) todo.Add(_session.Place == "" ? $"{click} 格要在遊戲裡點一下" : $"{click} 格要按「修改名稱…」填名稱（收藏視窗看不到說明欄）");
         if (notSeen > 0) todo.Add($"{notSeen} 格還沒看到（用滾輪捲下去）");
         if (count > 0) todo.Add($"{count} 格要填數量");
         return head + total + $"：已認得 {done} 格；" + string.Join("、", todo) + "。";
@@ -834,7 +939,7 @@ public sealed class MainForm : Form
         ItemName picked = new(name.Trim(), category.Trim());
         // 這一格是遊戲裡選取中的那一格（說明欄顯示著它）：說明欄的名稱讀不出來或讀錯了，
         // 把說明欄的那一行字、大圖示都記成這個名稱，之後同一個物品就認得
-        if (_session.SelectedIndex == index && _lastView is { PanelIcon: IconImage panelIcon })
+        if (_session.Place == "" && _session.SelectedIndex == index && _lastView is { PanelIcon: IconImage panelIcon })
         {
             if (_lastView.PanelName is TextCells nameCells)
             {
@@ -855,7 +960,7 @@ public sealed class MainForm : Form
             }
         }
         // 這個圖示記著好幾個名稱：問使用者是不是真的有好幾個物品共用，不是的話其他的是讀錯的，刪掉
-        if (_session.EntryFor(index, _icons) is IconEntry shared && shared.Names.Count > 1
+        if (_session.EntryFor(index, _icons) is IconEntry shared && shared.Names.Count > 1 && !shared.FromGame
             && MessageBox.Show(this,
                 $"這個圖示記著 {shared.Names.Count} 個名稱：{string.Join("、", shared.Names.Select(n => n.Name))}。\n\n"
                 + $"是不是「{picked.Name}」才對、其他的都是文字辨識讀錯的？\n（選「否」表示它們是不同的物品、剛好用同一個圖示。）",
@@ -894,7 +999,7 @@ public sealed class MainForm : Form
         }
         _session.SetCount(index, count);
         // 這一格現在在畫面上：把畫面上的數字學起來，以後就認得
-        if (_lastImage is not null && _lastView is not null && _session.VisibleIndexes.Contains(index))
+        if (_session.Place == "" && _lastImage is not null && _lastView is not null && _session.VisibleIndexes.Contains(index))
         {
             int row = index / InventoryLayout.Columns - _session.FirstVisibleRow, col = index % InventoryLayout.Columns;
             if (_lastView.Slots.FirstOrDefault(s => s.Row == row && s.Column == col) is VisibleSlot slot
@@ -1126,7 +1231,7 @@ public sealed class MainForm : Form
 
     private void EditItemCount()
     {
-        if (_session is null || _lastView?.Capacity is not TextCells cells)
+        if (_session is null || _session.Place != "" || _lastView?.Capacity is not TextCells cells)
         {
             SetStatus("先在遊戲裡打開「持有物品」。");
             return;
@@ -1152,7 +1257,14 @@ public sealed class MainForm : Form
         {
             return;
         }
-        _sessions.Remove(_session.Character);
+        if (_session.Place == "")
+        {
+            _sessions.Remove(_session.Character);
+        }
+        else
+        {
+            _placeSessions.Remove(_session.Place + "|" + _session.Character);
+        }
         SwitchCharacter(_session.Character);
         SetStatus("重新開始記錄這個角色。");
     }
@@ -1169,9 +1281,15 @@ public sealed class MainForm : Form
             }
             return;
         }
-        CharacterInventory inv = _session.ToInventory(_icons, DateTime.Now);
+        SaveSessionOf(_session, manual);
+    }
+
+    private void SaveSessionOf(ScanSession session, bool manual)
+    {
+        CharacterInventory inv = session.ToInventory(_icons, DateTime.Now);
+        string signKey = inv.Character + "|" + session.Place;
         string signature = string.Join("|", inv.Items.Select(i => $"{i.Name}:{i.Count}:{i.Slots}")) + $"|{inv.Unresolved}|{inv.ItemCount}";
-        if (!manual && _savedSignature.TryGetValue(inv.Character, out string? last) && last == signature)
+        if (!manual && _savedSignature.TryGetValue(signKey, out string? last) && last == signature)
         {
             return;
         }
@@ -1182,12 +1300,12 @@ public sealed class MainForm : Form
         }
         try
         {
-            _data.Put(inv);
+            _data.Put(inv, session.Place);
             _store.Save(_data, inv.Character);
-            _savedSignature[inv.Character] = signature;
+            _savedSignature[signKey] = signature;
             RefreshCharacterList();
             int total = inv.Items.Sum(i => i.Count);
-            SetStatus($"{DateTime.Now:HH:mm:ss} 儲存了 {inv.Character} 的持有物品：{inv.Items.Count} 種、共 {total} 個"
+            SetStatus($"{DateTime.Now:HH:mm:ss} 儲存了 {inv.Character} 的{(session.Place == "" ? "持有物品" : session.Place)}：{inv.Items.Count} 種、共 {total} 個"
                       + (inv.Unresolved > 0 ? $"（還有 {inv.Unresolved} 格不知道）" : "") + "。");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1292,7 +1410,7 @@ public sealed class MainForm : Form
                 [
                     h.Name,
                     h.Count.ToString(CultureInfo.InvariantCulture),
-                    h.Character,
+                    h.Place == "" ? h.Character : $"{h.Character}（{h.Place}）",
                     h.Account,
                     h.Category,
                     h.Updated.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
@@ -1330,7 +1448,10 @@ public sealed class MainForm : Form
             {
                 SetStatus("存檔失敗：" + ex.Message);
             }
-            _savedSignature.Remove(character);
+            foreach (string place in Places)
+            {
+                _savedSignature.Remove(character + "|" + place);
+            }
         }
         RefreshFilter();
         RefreshResults();

@@ -276,7 +276,7 @@ public sealed class InventoryReader(CountReader counts)
     private static (int X, int Y)? LocateFromSlots(List<(int X, int Y)> frames, HashSet<(int, int)> set)
     {
         (int X, int Y)? best = null;
-        int bestScore = 2; // 至少要有 3 格
+        int bestScore = 11; // 至少要有 12 格：太少會把別的視窗（收藏）的格子當成持有物品
         HashSet<(int, int)> tried = [];
         foreach ((int x, int y) in frames)
         {
@@ -313,7 +313,7 @@ public sealed class InventoryReader(CountReader counts)
     }
 
     // 所有 48 × 48 的灰框的左上角
-    private static List<(int X, int Y)> FindFrames(PixelImage image)
+    internal static List<(int X, int Y)> FindFrames(PixelImage image)
     {
         List<(int, int)> frames = [];
         int size = InventoryLayout.SlotSize;
@@ -331,7 +331,7 @@ public sealed class InventoryReader(CountReader counts)
     }
 
     // (x, y) 是不是一個灰框的左上角：四個邊都是灰色（容許幾個點不一樣）
-    private static bool IsFrame(PixelImage image, int x, int y)
+    internal static bool IsFrame(PixelImage image, int x, int y)
     {
         int size = InventoryLayout.SlotSize;
         if (x < 0 || y < 0 || x + size > image.Width || y + size > image.Height)

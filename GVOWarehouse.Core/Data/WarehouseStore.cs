@@ -65,6 +65,10 @@ public sealed class WarehouseStore(string folder)
     {
         inv.Items ??= [];
         inv.Items.RemoveAll(i => i is null || string.IsNullOrWhiteSpace(i.Name));
+        foreach (StoredItem item in inv.Items)
+        {
+            item.Place ??= "";
+        }
         inv.Account = (inv.Account ?? "").Trim();
     }
 

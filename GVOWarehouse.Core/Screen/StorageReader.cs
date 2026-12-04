@@ -1,0 +1,247 @@
+// StorageReader.cs
+// 讀遊戲的「收藏」視窗（用船長袋和檔案夾收藏持有物品）：右邊上面是船長袋、下面是檔案夾，各是 4 欄的格子。
+// 左邊的「持有消耗物品」「持有文件」是持有物品裡的東西（持有物品的清單裡已經有），這裡不讀。
+//
+// 找視窗的方法和持有物品一樣：每一格外面有 48 × 48 的灰框（179,179,179）。船長袋和檔案夾的第一格左邊對齊，
+// 檔案夾比船長袋低 170 點；看哪個原點最多格子對得上。位置都是相對於船長袋第一格灰框的左上角（實測，800 × 600）。
+// 格子裡的圖示、數量和持有物品一樣。檔案夾有捲軸（一次看得到 2 列），船長袋一次看得完。
+
+using System;
+using System.Collections.Generic;
+using GVODiscoverySync.Ocr;
+using GVODiscoverySync.Recognition;
+using GVOWarehouse.Imaging;
+using GVOWarehouse.Recognition;
+
+namespace GVOWarehouse.Screen;
+
+public static class StorageLayout
+{
+    public const int Columns = 4;
+    public const int VisibleRows = 2;
+
+    /// <summary>檔案夾的第一格比船長袋的第一格低幾個點。</summary>
+    public const int FolderOffsetY = 170;
+
+    // 以下相對於各自第一格灰框的左上角（實測）
+    public const int CapacityX = 151, CapacityY = 112, CapacityMaxCells = 6; // 「收藏數 2/ 2」
+    public const int ScrollX = 232, TrackTop = 10, TrackBottom = 97;
+
+    public const int TrackLength = TrackBottom - TrackTop + 1;
+
+    /// <summary>收藏的格數（「16/16」的後面）算出來有幾列。</summary>
+    public static int TotalRows(int? capacity) => Math.Max(VisibleRows, ((capacity ?? 0) + Columns - 1) / Columns);
+
+    /// <summary>第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算。</summary>
+    public static int FirstVisibleRow((int Top, int Length)? thumb, int totalRows)
+    {
+        int maxFirst = totalRows - VisibleRows;
+        if (thumb is not (int top, int length) || maxFirst <= 0 || length >= TrackLength - 2)
+        {
+            return 0;
+        }
+        double fraction = (double)top / Math.Max(TrackLength - length, 1);
+        return Math.Clamp((int)Math.Round(fraction * maxFirst), 0, maxFirst);
+    }
+}
+
+/// <summary>收藏視窗裡的一塊（船長袋或檔案夾）。</summary>
+public sealed class StoragePane
+{
+    /// <summary>看得到的格子（有物品的才有）。</summary>
+    public required IReadOnlyList<VisibleSlot> Slots { get; init; }
+
+    /// <summary>「收藏數 2/ 2」的文字。</summary>
+    public TextCells? Capacity { get; init; }
+
+    /// <summary>捲軸的拉桿（沒有時是 null）。</summary>
+    public (int Top, int Length)? Thumb { get; init; }
+}
+
+public sealed class StorageView
+{
+    /// <summary>船長袋第一格灰框的左上角。</summary>
+    public required (int X, int Y) Origin { get; init; }
+    public required StoragePane Bag { get; init; }
+    public required StoragePane Folder { get; init; }
+}
+
+public sealed class StorageReader(CountReader counts)
+{
+    // 「收藏數」三個全形字的寬度，後面是半形的「2/ 2」「16/16」
+    private const int LabelWidth = 3 * Glyph.Width;
+
+    /// <summary>讀「收藏數 2/ 2」的數字：（收藏了幾個, 格數）；讀不出來時回傳 null。需要遊戲字庫。</summary>
+    public static (int Items, int Capacity)? ReadCapacity(StoragePane pane, GameFont? font)
+    {
+        if (pane.Capacity is null || font is null)
+        {
+            return null;
+        }
+        // 半形字的起點會差一兩點（留空的位置不固定），從標籤後面開始一點一點試
+        for (int start = LabelWidth - 2; start < LabelWidth + Glyph.Width; start++)
+        {
+            if (LineDecoder.DecodeHalfRun(pane.Capacity, font, start) is not string text)
+            {
+                continue;
+            }
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(text, @"^(\d{1,3})\s*/\s*(\d{1,3})$");
+            if (m.Success)
+            {
+                return (int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+            }
+        }
+        return null;
+    }
+
+    /// <summary>找收藏視窗（船長袋第一格的位置）；畫面上沒有時回傳 null。</summary>
+    public static (int X, int Y)? Locate(PixelImage image)
+    {
+        List<(int X, int Y)> frames = InventoryReader.FindFrames(image);
+        if (frames.Count < 2)
+        {
+            return null;
+        }
+        HashSet<(int, int)> set = [.. frames];
+        (int X, int Y)? best = null;
+        int bestScore = 1; // 至少 2 格，而且船長袋、檔案夾都要有格子（不然和持有物品分不開）
+        HashSet<(int, int)> tried = [];
+        foreach ((int x, int y) in frames)
+        {
+            for (int pane = 0; pane < 2; pane++)
+            {
+                for (int row = 0; row < StorageLayout.VisibleRows; row++)
+                {
+                    for (int col = 0; col < StorageLayout.Columns; col++)
+                    {
+                        int ox = x - col * InventoryLayout.SlotPitch;
+                        int oy = y - row * InventoryLayout.SlotPitch - pane * StorageLayout.FolderOffsetY;
+                        if (!tried.Add((ox, oy)))
+                        {
+                            continue;
+                        }
+                        int bag = Count(set, ox, oy), folder = Count(set, ox, oy + StorageLayout.FolderOffsetY);
+                        // 格子的旁邊（第 5 欄、第 3 列）還有格子：是持有物品（5 欄）之類的別的視窗
+                        if (HasExtra(set, ox, oy) || HasExtra(set, ox, oy + StorageLayout.FolderOffsetY))
+                        {
+                            continue;
+                        }
+                        // 兩塊至少有一塊有格子；總共比持有物品的格子少很多（持有物品的格子排成 5 欄，對不上 170 的間隔）
+                        int score = bag + folder;
+                        if (score > bestScore || (score == bestScore && best is (int bx, int by) && (ox, oy).CompareTo((bx, by)) > 0))
+                        {
+                            best = (ox, oy);
+                            bestScore = score;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static bool HasExtra(HashSet<(int, int)> set, int ox, int oy)
+    {
+        for (int i = 0; i <= StorageLayout.Columns; i++)
+        {
+            int fx = ox + i * InventoryLayout.SlotPitch, fy = oy + StorageLayout.VisibleRows * InventoryLayout.SlotPitch;
+            if (set.Contains((fx, fy)))
+            {
+                return true; // 第 3 列
+            }
+        }
+        for (int r = 0; r < StorageLayout.VisibleRows; r++)
+        {
+            if (set.Contains((ox + StorageLayout.Columns * InventoryLayout.SlotPitch, oy + r * InventoryLayout.SlotPitch)))
+            {
+                return true; // 第 5 欄
+            }
+        }
+        return false;
+    }
+
+    private static int Count(HashSet<(int, int)> set, int ox, int oy)
+    {
+        int n = 0;
+        for (int r = 0; r < StorageLayout.VisibleRows; r++)
+        {
+            for (int c = 0; c < StorageLayout.Columns; c++)
+            {
+                int fx = ox + c * InventoryLayout.SlotPitch, fy = oy + r * InventoryLayout.SlotPitch;
+                if (set.Contains((fx, fy)) || set.Contains((fx + InventoryLayout.SelectedShift, fy + InventoryLayout.SelectedShift)))
+                {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    /// <summary>讀收藏視窗；畫面上沒有收藏視窗時回傳 null。</summary>
+    public StorageView? Read(PixelImage image)
+    {
+        if (Locate(image) is not (int ox, int oy))
+        {
+            return null;
+        }
+        return new StorageView
+        {
+            Origin = (ox, oy),
+            Bag = ReadPane(image, ox, oy),
+            Folder = ReadPane(image, ox, oy + StorageLayout.FolderOffsetY),
+        };
+    }
+
+    private StoragePane ReadPane(PixelImage image, int ox, int oy)
+    {
+        List<VisibleSlot> slots = [];
+        for (int row = 0; row < StorageLayout.VisibleRows; row++)
+        {
+            for (int col = 0; col < StorageLayout.Columns; col++)
+            {
+                int fx = ox + col * InventoryLayout.SlotPitch, fy = oy + row * InventoryLayout.SlotPitch;
+                if (!InventoryReader.IsFrame(image, fx, fy))
+                {
+                    continue; // 空的格子（選取中的格子灰框會移位，收藏視窗沒有選取，不處理）
+                }
+                if (IconImage.From(image, fx + 1, fy + 1) is IconImage icon)
+                {
+                    slots.Add(new VisibleSlot(row, col, false, icon, counts.Read(image, fx + 1, fy + 1))
+                    {
+                        IconLeft = fx + 1,
+                        IconTop = fy + 1,
+                    });
+                }
+            }
+        }
+        return new StoragePane
+        {
+            Slots = slots,
+            Capacity = TextCells.Read(image, ox + StorageLayout.CapacityX, oy + StorageLayout.CapacityY, StorageLayout.CapacityMaxCells, InventoryReader.LabelInk),
+            Thumb = ReadThumb(image, ox, oy),
+        };
+    }
+
+    private static (int Top, int Length)? ReadThumb(PixelImage image, int ox, int oy)
+    {
+        int x = ox + StorageLayout.ScrollX;
+        int first = -1, last = -1;
+        for (int t = 0; t < StorageLayout.TrackLength; t++)
+        {
+            int y = oy + StorageLayout.TrackTop + t;
+            if (!image.Contains(x, y))
+            {
+                return null;
+            }
+            if (image.Max(x, y) >= 150)
+            {
+                if (first < 0)
+                {
+                    first = t;
+                }
+                last = t;
+            }
+        }
+        return first < 0 || last - first + 1 < 10 ? null : (first, last - first + 1);
+    }
+}
