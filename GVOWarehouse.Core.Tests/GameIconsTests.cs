@@ -358,20 +358,6 @@ public sealed class GameIconsTests : IDisposable
     }
 
     [Fact]
-    public void 有遊戲檔案時_說明欄不再自動學圖示()
-    {
-        GameIcons icons = Build();
-        IconBook book = new();
-        Assert.True(book.LearnsFromPanel);
-        book.GameLoading = true;
-        Assert.False(book.LearnsFromPanel);
-        book.AttachGame(icons);
-        Assert.False(book.LearnsFromPanel);
-        book.AttachGame(null); // 讀不到遊戲檔案：恢復自己學
-        Assert.True(book.LearnsFromPanel);
-    }
-
-    [Fact]
     public void 名稱頭尾的邊線不算字()
     {
         Assert.Equal("速射砲18門", NameCleaner.Clean("丨速射砲18門"));
