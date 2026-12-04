@@ -123,7 +123,7 @@ public class StorageTests
         {
             for (int x = BagX + 2 * InventoryLayout.SlotPitch + 10; x < BagX + 2 * InventoryLayout.SlotPitch + 15; x++)
             {
-                SetPixel(image, x, y, 255, 220, 0); // 游標的黃色
+                SetPixel(image, x, y, 254, 224, 50); // 游標的黃色
             }
         }
         StorageView view = new StorageReader(new CountReader()).Read(image)!;

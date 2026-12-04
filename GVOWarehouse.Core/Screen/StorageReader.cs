@@ -211,7 +211,7 @@ public sealed class StorageReader(CountReader counts)
     private const int PopupTolerance = 12;
 
     // 名稱那一行字（第一行，前面有個小圖示）：框的左邊往右 29 點、上邊往下 6 點（實測）
-    private const int TooltipNameX = 29, TooltipNameY = 6, TooltipNameMaxCells = 12;
+    private const int TooltipNameX = 29, TooltipNameY = 6, TooltipNameMaxCells = 20;
 
     // 名稱框在被停著的那一格的正下方：左邊和格子的左邊差不多、上邊比格子的下邊低幾個點
     private static StorageTooltip? ReadTooltip(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom) popup)
@@ -253,7 +253,7 @@ public sealed class StorageReader(CountReader counts)
 
     // 滑鼠游標（黃色的箭頭）畫在畫面上：箭頭的尖端在停著的那一格裡面。
     // 只有一格有明顯比較多的黃色點，就是那一格；看不出來時維持原來的幾格
-    private const int CursorMinPixels = 10;
+    private const int CursorMinPixels = 12;
 
     private static int CursorPixels(PixelImage image, int fx, int fy)
     {
@@ -263,7 +263,7 @@ public sealed class StorageReader(CountReader counts)
             for (int x = fx; x < fx + InventoryLayout.SlotSize + 2 && x < image.Width; x++)
             {
                 int o = y * image.Stride + x * 4;
-                if (image.Data[o + 2] >= 235 && image.Data[o + 1] is >= 190 and <= 245 && image.Data[o] <= 70)
+                if (image.Data[o + 2] >= 248 && image.Data[o + 1] is >= 218 and <= 236 && image.Data[o] <= 80) // 游標的黃色（圖示裡的黃色偏橘，G 比較低）
                 {
                     count++;
                 }
