@@ -44,8 +44,8 @@ public sealed class MainForm : Form
     private static string TextsPath => Folder.PathOf("GVOWarehouse.Texts.json");
     private static string GlyphsPath => Folder.PathOf("GVOWarehouse.Glyphs.json");
     private static string DigitsPath => Folder.PathOf("GVOWarehouse.Digits.json");
-    private static string WindowPath => Folder.PathOf("GVOWarehouse.Window.txt");
-    private static string GameFolderPath => Folder.PathOf("GVOWarehouse.GameFolder.txt");
+    private static string WindowPath => Folder.PathOf("GVOWarehouse.Window.conf");
+    private static string GameFolderPath => Folder.PathOf("GVOWarehouse.GameFolder.conf");
 
     private readonly GameWindow _window = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 400 };
@@ -153,7 +153,7 @@ public sealed class MainForm : Form
         };
     }
 
-    // 記住視窗的大小和位置（關掉時存在 GVOWarehouse.Window.txt：x y 寬 高 是否最大化）；
+    // 記住視窗的大小和位置（關掉時存在 GVOWarehouse.Window.conf：x y 寬 高 是否最大化）；
     // 下次開時放回去。位置已經不在任何螢幕上（拔掉了螢幕、換了解析度）時不用，照預設的位置
     private void SaveWindowBounds()
     {
@@ -982,6 +982,12 @@ public sealed class MainForm : Form
     {
         try
         {
+            // 以前存在 .txt（改叫 .conf 了）：搬過來
+            string oldPath = Folder.PathOf("GVOWarehouse.GameFolder.txt");
+            if (File.Exists(oldPath) && !File.Exists(GameFolderPath))
+            {
+                File.Move(oldPath, GameFolderPath);
+            }
             if (File.Exists(GameFolderPath) && File.ReadAllText(GameFolderPath).Trim() is { Length: > 0 } folder)
             {
                 LoadFont(folder, remember: false);
