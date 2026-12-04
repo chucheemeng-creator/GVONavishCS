@@ -63,6 +63,9 @@ public sealed class GlyphStore
     // 只看到一次就換的話，背景剛好有幾個很亮的點（半透明視窗後面的東西）就會把正確的字形換成壞的
     private readonly Dictionary<char, Glyph> _pending = [];
 
+    // 字庫來的字：字形是遊戲自己的，不會再被「連續兩次看到不一樣的」換掉（Learn 不換；LearnPicked 加另一種字形照舊）
+    private readonly HashSet<char> _fromFont = [];
+
     /// <summary>認得幾個字。</summary>
     public int Count => _glyphs.Count;
 
@@ -115,7 +118,7 @@ public sealed class GlyphStore
                     _pending.Remove(c); // 和認得的一樣：之前那一次不一樣的不算數
                     continue;
                 }
-                if (onlyNew)
+                if (onlyNew || _fromFont.Contains(c))
                 {
                     continue;
                 }
@@ -421,6 +424,90 @@ public sealed class GlyphStore
     // 這個字存檔的內容（主要的字形，加上另一種字形）
     private string Saved(char c)
         => string.Join('|', new[] { _glyphs[c] }.Concat(_variants.TryGetValue(c, out List<Glyph>? others) ? others : []));
+
+    // 這個字不再是這個字形（反查表裡拿掉）
+    private void Forget(char c, Glyph glyph)
+    {
+        string key = glyph.ToString();
+        if (_chars.TryGetValue(key, out HashSet<char>? chars))
+        {
+            chars.Remove(c);
+            if (chars.Count == 0)
+            {
+                _chars.Remove(key);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 加入遊戲字庫裡的字形（GVOWarehouse 從遊戲資料夾讀到的，遊戲畫的字就是這些點，所以是最可靠的）。
+    /// 字庫裡有的字，以字庫為準：之前學到的（可能學錯）字形和另一種字形都換掉；
+    /// 字庫的字形和內建的一樣時不用存檔。字庫裡有、但字形和已經認得的另一個字一樣的字不加
+    /// （例如「一」和破折號，加了會讓這個字形分不出是哪一個字）；所以要先給比較常用的字（漢字）。
+    /// 回傳新增、或改掉的字數。
+    /// </summary>
+    public int AddFontGlyphs(IEnumerable<KeyValuePair<char, Glyph>> glyphs)
+    {
+        int changed = 0;
+        List<KeyValuePair<char, Glyph>> list = glyphs.ToList();
+        HashSet<string> fontKeys = list.Select(p => p.Value.ToString()).ToHashSet();
+        foreach ((char c, Glyph glyph) in list)
+        {
+            if (glyph.IsEmpty)
+            {
+                continue;
+            }
+            string key = glyph.ToString();
+            if (_chars.TryGetValue(key, out HashSet<char>? same) && !same.Contains(c))
+            {
+                continue; // 另一個字已經是這個字形
+            }
+            if (_glyphs.TryGetValue(c, out Glyph? old) && old.ToString() == key && !_variants.ContainsKey(c))
+            {
+                _builtIn[c] = key;
+                _fromFont.Add(c);
+                continue; // 已經一樣：什麼都不用做
+            }
+            // 以字庫為準：這個字之前學到的字形不要；另一種字形如果是別的字的字形就留著
+            // （使用者手動指定的對照：Excel 寫「阿閦如來」、遊戲上是「阿閦如来」，「來」的另一種字形就是「来」的字形）
+            if (_glyphs.TryGetValue(c, out Glyph? main))
+            {
+                Forget(c, main);
+            }
+            if (_variants.TryGetValue(c, out List<Glyph>? others))
+            {
+                foreach (Glyph other in others.ToList())
+                {
+                    string otherKey = other.ToString();
+                    if (otherKey != key && fontKeys.Contains(otherKey))
+                    {
+                        continue; // 字庫裡另一個字的字形：使用者指定的，留著
+                    }
+                    others.Remove(other);
+                    Forget(c, other);
+                }
+                if (others.Count == 0)
+                {
+                    _variants.Remove(c);
+                }
+            }
+            _pending.Remove(c);
+            _fromFont.Add(c);
+            _glyphs[c] = glyph;
+            AddReverse(c, glyph);
+            bool wasBuiltIn = _builtIn.TryGetValue(c, out string? builtIn) && builtIn == key;
+            _builtIn[c] = key;
+            if (!wasBuiltIn)
+            {
+                changed++;
+            }
+            if (old is not null)
+            {
+                Dirty = true; // 之前學到的和字庫不一樣：下次存檔時從檔案裡清掉
+            }
+        }
+        return changed;
+    }
 
     // 存檔失敗之後，這個時間以前不再試（每讀一頁就試一次、每次都失敗沒有意義）
     private DateTime _retryAfter = DateTime.MinValue;

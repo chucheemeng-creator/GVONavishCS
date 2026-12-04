@@ -272,6 +272,29 @@ public sealed class GameWindow
         }
     }
 
+    /// <summary>
+    /// 遊戲安裝在哪個資料夾（遊戲程式所在的資料夾）。只問 Windows「這個視窗的程式是哪個檔案」，不讀遊戲的記憶體。
+    /// 找不到視窗、或沒有權限問（遊戲用系統管理員身分執行、這個程式沒有）時回傳 null。
+    /// </summary>
+    public string? TryGetGameFolder()
+    {
+        if (WindowHandle == IntPtr.Zero || !IsWindow(WindowHandle))
+        {
+            return null;
+        }
+        try
+        {
+            GetWindowThreadProcessId(WindowHandle, out uint pid);
+            using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById((int)pid);
+            string? file = process.MainModule?.FileName;
+            return string.IsNullOrEmpty(file) ? null : System.IO.Path.GetDirectoryName(file);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
     #region Win32
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;
@@ -289,6 +312,9 @@ public sealed class GameWindow
 
     [DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     private const int GCLP_HICON = -14;
     private const int GCLP_HICONSM = -34;

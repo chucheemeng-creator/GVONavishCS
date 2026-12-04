@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <!-- 共用類別庫的版本號，和 GVONavish、發現物同步工具各自的版本號分開 -->
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <!-- net10.0：只有不依賴 Windows 的部分（IO，給 GVODiscoverySync.Core 用，Linux 也能編譯、跑測試）；
          net10.0-windows：加上截圖、找遊戲視窗（Capture） -->
     <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
