@@ -24,6 +24,9 @@ public sealed record ItemName(string Name, string Category);
 public sealed class IconEntry(int id, IconImage icon)
 {
     public int Id { get; } = id;
+
+    /// <summary>從遊戲檔案讀來的（不存進圖示記錄；使用者改了名稱時，改的存成自己學的記錄，優先用）。</summary>
+    public bool FromGame { get; init; }
     public IconImage Icon { get; } = icon;
 
     /// <summary>用這個圖示的物品（通常只有一個）。</summary>
@@ -48,6 +51,39 @@ public sealed class IconBook
     public bool Dirty { get; private set; }
 
     public IReadOnlyList<IconEntry> Entries => _entries;
+
+    /// <summary>遊戲檔案裡的圖示和名稱（讀到了才有）：自己學的記錄裡找不到時用它。</summary>
+    public GameIcons? Game { get; private set; }
+
+    /// <summary>讀到遊戲的圖示了（或換了遊戲資料夾）。</summary>
+    public void AttachGame(GameIcons? game)
+    {
+        Game = game;
+        Version++; // 格子的比對結果要重來
+    }
+
+    private IconImage? _checkedIcon;
+    private int _checkedVersion = -1;
+    private IconEntry? _checkedEntry;
+
+    /// <summary>
+    /// 說明欄讀到的名稱（文字辨識可能讀錯）對照遊戲檔案：這個圖示在遊戲檔案裡只有一個名稱、而讀到的不是它，
+    /// 就是讀錯了，用遊戲的名稱；讀到的是遊戲檔案裡的名稱之一、或遊戲檔案裡沒有這個圖示，照讀到的。
+    /// </summary>
+    public ItemName CheckWithGame(IconImage icon, ItemName read)
+    {
+        if (Game is null)
+        {
+            return read;
+        }
+        if (_checkedIcon is null || _checkedVersion != Version || !_checkedIcon.SameAs(icon))
+        {
+            _checkedEntry = Game.Match(icon);
+            _checkedIcon = icon;
+            _checkedVersion = Version;
+        }
+        return _checkedEntry is { Names: [ItemName only] } && only.Name != read.Name ? only : read;
+    }
 
     /// <summary>每次有變（新的圖示、名稱）就加一：記著比對結果的地方用來判斷要不要重新比對。</summary>
     public int Version { get; private set; }
@@ -105,6 +141,11 @@ public sealed class IconBook
     /// <summary>使用者確認這個圖示只有 keep 這個名稱，其他的是文字辨識讀錯的：刪掉。</summary>
     public void KeepOnly(IconEntry entry, ItemName keep)
     {
+        if (entry.FromGame)
+        {
+            Learn(entry.Icon, keep); // 遊戲的記錄不改：另外記一筆自己的，比對時優先用
+            return;
+        }
         entry.Names.Clear();
         entry.Names.Add(keep);
         Changed();
@@ -128,7 +169,7 @@ public sealed class IconBook
                 }
             }
         }
-        return best;
+        return best ?? Game?.Match(slotIcon);
     }
 
     /// <summary>
@@ -137,6 +178,11 @@ public sealed class IconBook
     /// </summary>
     public void Rename(IconEntry entry, string oldName, ItemName newName)
     {
+        if (entry.FromGame)
+        {
+            Learn(entry.Icon, newName);
+            return;
+        }
         int i = entry.Names.FindIndex(n => n.Name == oldName);
         if (i < 0)
         {

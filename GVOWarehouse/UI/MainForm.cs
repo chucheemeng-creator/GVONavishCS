@@ -109,6 +109,8 @@ public sealed class MainForm : Form
     // 遊戲自己的字庫（遊戲資料夾裡的 0010\0000\00000000.bin）：讀到了就用它認得每一個字，包括英文字母、數字
     private GameFont? _font;
     private string? _fontFolder;
+    private GameIcons? _gameIcons;
+    private Task<(GameIcons? Icons, string? Error)>? _iconsTask;
     private bool _fontAsked;
     private readonly ToolTip _tips = new();
     private IntPtr _fontTriedWindow;
@@ -371,6 +373,7 @@ public sealed class MainForm : Form
         try
         {
             TryFindFontFromGame();
+            PollGameIcons();
             await ReadOnceAsync();
             SaveStores(force: false);
         }
@@ -870,6 +873,7 @@ public sealed class MainForm : Form
         _texts.Font = font;
         _font = font;
         _fontFolder = folder;
+        StartLoadingGameIcons(folder);
         if (remember)
         {
             try
@@ -883,6 +887,33 @@ public sealed class MainForm : Form
         }
         UpdateFontButton();
         return true;
+    }
+
+    // 讀遊戲的圖示和名稱（背景執行，要一兩秒）：格子裡的圖示不用在遊戲裡點過就認得
+    private void StartLoadingGameIcons(string folder)
+    {
+        _iconsTask = Task.Run(() =>
+        {
+            GameIcons? icons = GameIcons.TryLoad(folder, out string? error);
+            return (icons, error);
+        });
+    }
+
+    private void PollGameIcons()
+    {
+        if (_iconsTask is not { IsCompleted: true } task)
+        {
+            return;
+        }
+        _iconsTask = null;
+        (GameIcons? icons, string? error) = task.IsFaulted ? (null, task.Exception?.GetBaseException().Message) : task.Result;
+        _gameIcons = icons;
+        _icons.AttachGame(icons);
+        UpdateFontButton();
+        RefreshSlots();
+        SetStatus(icons is null
+            ? $"遊戲的圖示讀不了（{error}），還是要在遊戲裡點一下物品讓程式學。"
+            : $"讀到遊戲的物品圖示了：{icons.Count:N0} 個圖示、{icons.NameCount:N0} 個名稱，格子裡的圖示不用點就認得（好幾個物品共用的圖示還是要點）。");
     }
 
     private void LoadSavedFont()
@@ -930,7 +961,8 @@ public sealed class MainForm : Form
         _btnFont.ForeColor = _font is null ? Color.Firebrick : SystemColors.ControlText;
         _tips.SetToolTip(_btnFont, _font is null
             ? "還沒有遊戲字庫：按這裡選遊戲安裝的資料夾"
-            : $"{_fontFolder}\n{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字");
+            : $"{_fontFolder}\n{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字"
+                + (_gameIcons is null ? "\n物品圖示：沒有（讀不到或還在讀）" : $"\n物品圖示：{_gameIcons.Count:N0} 個圖示、{_gameIcons.NameCount:N0} 個名稱"));
     }
 
     private void ChooseGameFolder()
