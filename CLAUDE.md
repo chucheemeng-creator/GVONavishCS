@@ -41,4 +41,4 @@ Tag 前綴：GVONavish 是 `Navish-v<版本>`，GVODiscoverySync 是 `DiscoveryS
 
 ## 待辦
 
-- [ ] **下一次發佈 GVODiscoverySync 時**，修改 `GVODiscoverySync/ReleaseNotes.md` 第 80 行「請不要放在 `C:\Program Files`」：新版已支援在不能寫入的資料夾執行，設定、字形、對照表會改存在 `%LocalAppData%\GVODiscoverySync`。建議改成「放在自己的資料夾最方便，設定和對照表都在 exe 旁邊，也好直接編輯；放在 `C:\Program Files` 這類不能寫入的地方也能用，設定、字形、對照表會改存在 `%LocalAppData%\GVODiscoverySync`」。改完把這項刪掉。
+（目前沒有）

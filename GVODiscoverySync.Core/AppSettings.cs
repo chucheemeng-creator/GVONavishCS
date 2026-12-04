@@ -38,6 +38,12 @@ public class AppSettings
     /// <summary>分類標題和清單在遊戲畫面上的位置。</summary>
     public ListLayout Layout { get; set; } = new();
 
+    /// <summary>
+    /// 遊戲安裝的資料夾（讀遊戲字庫 0010\0000\00000000.bin 用，見 GameFont）。
+    /// 空的時候，開始讀取後從遊戲視窗找；找到、或使用者指定了就記在這裡。
+    /// </summary>
+    public string GameFolder { get; set; } = "";
+
     // ── 視窗 ──
     /// <summary>視窗位置和大小。寬度為 0 表示還沒存過，用預設值。</summary>
     public int WindowX { get; set; }

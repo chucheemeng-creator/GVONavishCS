@@ -42,6 +42,15 @@ public sealed partial class MainForm : Form
 
     // 學過的字形（比對文字辨識讀不出來、讀錯的列；存在 GVODiscoverySync.Glyphs.json，越用認得的字越多）
     private readonly GlyphStore _glyphs = GlyphStore.Load();
+    // 遊戲字庫（遊戲資料夾裡的 0010\0000\00000000.bin）讀到了沒：讀到之後認得遊戲上的每一個字，不用再學。
+    // 讀不到時照舊用內建、學到的字形
+    private bool _fontLoaded;
+    // 讀到的字庫檔（介面上顯示）
+    private string _fontPath = "";
+    // 這次執行已經問過要不要選遊戲資料夾（按「開始讀取」時找不到字庫才問，每次執行只問一次）
+    private bool _fontAsked;
+    // 這次執行已經從遊戲視窗找過遊戲資料夾（找不到時不要每次截圖都找）
+    private bool _fontSearched;
     private readonly string? _nameAliasProblem;
     private readonly GameWindow _window = new();
     private readonly DiscoveryListReader? _reader;
@@ -79,7 +88,9 @@ public sealed partial class MainForm : Form
     private readonly Button _btnClear = new();
     private readonly Button _btnSaveScreen = new();
     private readonly Button _btnTestFile = new();
+    private readonly Button _btnGameFolder = new();
     private readonly Label _lblStatus = new();
+    private readonly Label _lblFont = new();
     private readonly Label _lblSummary = new();
     private readonly ListView _list = new();
 
@@ -108,6 +119,10 @@ public sealed partial class MainForm : Form
             _reader.GlyphText = _glyphs.ReadExact; // 每個字都認得的頁面直接用字形讀，不做文字辨識
         }
         _reader?.OcrScale = settings.OcrScale;
+        if (settings.GameFolder != "")
+        {
+            TryLoadGameFont(settings.GameFolder, out _);
+        }
         BuildUi();
         RestoreWindow();
         TopMost = settings.TopMost;
@@ -178,10 +193,20 @@ public sealed partial class MainForm : Form
         top.Controls.Add(buttons, 1, 1);
         top.SetColumnSpan(buttons, 2);
 
-        // 第 3 列：狀態
+        // 第 3 列：遊戲字庫（讀到了沒、從哪裡讀的）
+        top.Controls.Add(new Label { Text = "字庫：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 4, 0) }, 0, 2);
+        _lblFont.AutoSize = true;
+        _lblFont.Anchor = AnchorStyles.Left;
+        _lblFont.Margin = new Padding(0, 6, 0, 0);
+        top.Controls.Add(_lblFont, 1, 2);
+        SetupButton(_btnGameFolder, "遊戲資料夾…", (_, _) => BrowseGameFolder());
+        top.Controls.Add(_btnGameFolder, 2, 2);
+        UpdateFontLabel();
+
+        // 第 4 列：狀態
         _lblStatus.AutoSize = true;
         _lblStatus.Margin = new Padding(0, 6, 0, 4);
-        top.Controls.Add(_lblStatus, 0, 2);
+        top.Controls.Add(_lblStatus, 0, 3);
         top.SetColumnSpan(_lblStatus, 3);
 
         _list.Dock = DockStyle.Fill;
@@ -294,7 +319,7 @@ public sealed partial class MainForm : Form
         }
         else
         {
-            SetStatus($"文字辨識：{_reader.LanguageName}。在遊戲裡打開「發現物 → 一覽顯示」，再按「開始讀取」。");
+            SetStatus($"文字辨識：{_reader.LanguageName}。{FontStatus()}在遊戲裡打開「發現物 → 一覽顯示」，再按「開始讀取」。");
         }
 
         if (_settings.ExcelPath != "" && File.Exists(_settings.ExcelPath))
@@ -330,6 +355,7 @@ public sealed partial class MainForm : Form
             DiscoveryBook book = DiscoveryBook.Load(path);
             _book = book;
             _matcher = new NameMatcher(book, _confusions.Map);
+            SetSnapScope(book);
             _session = new DiscoverySession(book, _matcher, _glyphs)
             {
                 Added = OnFoundAdded,
@@ -534,6 +560,7 @@ public sealed partial class MainForm : Form
         }
         else
         {
+            AskGameFolderIfNoFont();
             _lastMask = null;
             _processedMask = null;
             _retries = 0;
@@ -558,6 +585,7 @@ public sealed partial class MainForm : Form
                 SetStatus("找不到遊戲視窗（或視窗縮到最小了）。");
                 return;
             }
+            FindGameFontOnce();
             using Bitmap? client = _window.CaptureClient();
             if (client is null)
             {
@@ -602,6 +630,10 @@ public sealed partial class MainForm : Form
         {
             NameMatcher.SetNameAliases(_nameAliases.Map);
             _matcher.RebuildNames();
+            if (_book is not null)
+            {
+                SetSnapScope(_book);
+            }
             _processedMask = null;
             SetStatus(aliasMessage);
         }
@@ -1152,6 +1184,129 @@ public sealed partial class MainForm : Form
     }
 
     // ── 畫面更新 ──
+
+    // ── 遊戲字庫 ──
+
+    // 讀 folder 裡的遊戲字庫，加進字形表。讀到了回傳 true；error 是讀不到的原因
+    private bool TryLoadGameFont(string folder, out string? error)
+    {
+        string path = GameFont.PathIn(folder);
+        GameFont? font = GameFont.TryLoad(path, out error);
+        if (font is null)
+        {
+            return false;
+        }
+        _glyphs.AddFontGlyphs(font.FullGlyphs());
+        _fontLoaded = true;
+        _fontPath = path;
+        UpdateFontLabel();
+        return true;
+    }
+
+    // 介面上的「字庫：」那一行：讀到了顯示檔案位置，沒讀到用紅字提醒
+    private void UpdateFontLabel()
+    {
+        if (_fontLoaded)
+        {
+            _lblFont.Text = $"已讀取遊戲字庫，認得 {_glyphs.Count:N0} 個字（{_fontPath}）";
+            _lblFont.ForeColor = UiColors.Pick(Color.DarkGreen, Color.LightGreen);
+        }
+        else
+        {
+            _lblFont.Text = "沒有遊戲字庫，只用內建和學到的字形。開始讀取時會從遊戲視窗找，找不到請按「遊戲資料夾…」。";
+            _lblFont.ForeColor = UiColors.Pick(Color.Firebrick, Color.LightCoral);
+        }
+    }
+
+    // 按「開始讀取」時還沒有遊戲字庫：先從遊戲視窗找，找不到就問使用者要不要自己選遊戲資料夾（每次執行只問一次）。
+    // 不選也照樣讀取（用內建、學到的字形）
+    private void AskGameFolderIfNoFont()
+    {
+        if (_fontLoaded)
+        {
+            return;
+        }
+        if (_window.TryGetClientArea(out _, out _))
+        {
+            _fontSearched = false; // 剛剛找到遊戲視窗：馬上找一次
+            FindGameFontOnce();
+        }
+        if (_fontLoaded || _fontAsked)
+        {
+            return;
+        }
+        _fontAsked = true;
+        if (MessageBox.Show(this,
+                "找不到遊戲字庫（遊戲資料夾裡的 0010\\0000\\00000000.bin）。\n\n" +
+                "有遊戲字庫時，程式一開始就認得遊戲上的每一個字，讀得更快、更準。" +
+                "程式會先從執行中的遊戲找；遊戲沒開、或用系統管理員身分執行時找不到。\n\n" +
+                "要現在選擇遊戲安裝的資料夾嗎？（選「否」也可以照常讀取，只用內建和學到的字形）",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+        {
+            BrowseGameFolder();
+        }
+    }
+
+    // 狀態列用：字形從哪裡來
+    private string FontStatus()
+        => _fontLoaded ? $"已讀取遊戲字庫（認得 {_glyphs.Count} 個字）。" : "";
+
+    // 還沒有遊戲字庫時，從執行中的遊戲視窗找遊戲資料夾（只問 Windows 遊戲程式在哪個資料夾，不讀遊戲記憶體），每次執行只找一次
+    private void FindGameFontOnce()
+    {
+        if (_fontLoaded || _fontSearched)
+        {
+            return;
+        }
+        _fontSearched = true;
+        if (_window.TryGetGameFolder() is string folder && TryLoadGameFont(folder, out _))
+        {
+            _settings.GameFolder = folder;
+            _settings.Save();
+            SetStatus($"找到遊戲資料夾，{FontStatus()}");
+        }
+    }
+
+    // 使用者自己指定遊戲資料夾（找不到時：例如遊戲用系統管理員身分執行）
+    private void BrowseGameFolder()
+    {
+        if (_busy || _operationPending)
+        {
+            SetStatus("正在辨識，請稍後再按一次。");
+            return;
+        }
+        using FolderBrowserDialog dlg = new()
+        {
+            Description = "選擇大航海時代 Online 安裝的資料夾（裡面有 0010 資料夾）",
+            UseDescriptionForTitle = true,
+        };
+        if (_settings.GameFolder != "" && Directory.Exists(_settings.GameFolder))
+        {
+            dlg.InitialDirectory = _settings.GameFolder;
+        }
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+        if (TryLoadGameFont(dlg.SelectedPath, out string? error))
+        {
+            _settings.GameFolder = dlg.SelectedPath;
+            _settings.Save();
+            _processedMask = null; // 目前這一頁用新的字形重新讀一次
+            SetStatus(FontStatus());
+        }
+        else
+        {
+            MessageBox.Show(this,
+                $"這個資料夾裡讀不到遊戲字庫（{GameFont.PathIn(dlg.SelectedPath)}）：\n\n{error}\n\n" +
+                "沒有遊戲字庫也能用，只是要靠內建、學到的字形。",
+                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    // 放大顯示時只在 Excel 名稱（遊戲上的寫法）裡出現的字之間找最像的字形（見 GlyphStore.SetSnapScope）
+    private void SetSnapScope(DiscoveryBook book)
+        => _glyphs.SetSnapScope(book.Categories.Values.SelectMany(items => items).SelectMany(item => NameMatcher.SortKey(item.Name)));
 
     private void SetStatus(string text)
     {
