@@ -422,6 +422,64 @@ public sealed class GlyphStore
     private string Saved(char c)
         => string.Join('|', new[] { _glyphs[c] }.Concat(_variants.TryGetValue(c, out List<Glyph>? others) ? others : []));
 
+    /// <summary>
+    /// 加入遊戲字庫裡的字形（GVOWarehouse 從遊戲資料夾讀到的，遊戲畫的字就是這些點，所以是最可靠的）。
+    /// 字庫裡有的字，以字庫為準：之前學到的（可能學錯）字形和另一種字形都換掉；
+    /// 字庫的字形和內建的一樣時不用存檔。字庫裡有、但字形和已經認得的另一個字一樣的字不加
+    /// （例如「一」和破折號，加了會讓這個字形分不出是哪一個字）；所以要先給比較常用的字（漢字）。
+    /// 回傳新增、或改掉的字數。
+    /// </summary>
+    public int AddFontGlyphs(IEnumerable<KeyValuePair<char, Glyph>> glyphs)
+    {
+        int changed = 0;
+        foreach ((char c, Glyph glyph) in glyphs)
+        {
+            if (glyph.IsEmpty)
+            {
+                continue;
+            }
+            string key = glyph.ToString();
+            if (_chars.TryGetValue(key, out HashSet<char>? same) && !same.Contains(c))
+            {
+                continue; // 另一個字已經是這個字形
+            }
+            if (_glyphs.TryGetValue(c, out Glyph? old) && old.ToString() == key && !_variants.ContainsKey(c))
+            {
+                _builtIn[c] = key;
+                continue; // 已經一樣：什麼都不用做
+            }
+            // 以字庫為準：這個字之前的字形（含另一種字形）都不要
+            foreach (Glyph before in (_glyphs.TryGetValue(c, out Glyph? main) ? [main] : Enumerable.Empty<Glyph>())
+                         .Concat(_variants.TryGetValue(c, out List<Glyph>? others) ? others : []))
+            {
+                string beforeKey = before.ToString();
+                if (_chars.TryGetValue(beforeKey, out HashSet<char>? chars))
+                {
+                    chars.Remove(c);
+                    if (chars.Count == 0)
+                    {
+                        _chars.Remove(beforeKey);
+                    }
+                }
+            }
+            _variants.Remove(c);
+            _pending.Remove(c);
+            _glyphs[c] = glyph;
+            AddReverse(c, glyph);
+            bool wasBuiltIn = _builtIn.TryGetValue(c, out string? builtIn) && builtIn == key;
+            _builtIn[c] = key;
+            if (!wasBuiltIn)
+            {
+                changed++;
+            }
+            if (old is not null)
+            {
+                Dirty = true; // 之前學到的和字庫不一樣：下次存檔時從檔案裡清掉
+            }
+        }
+        return changed;
+    }
+
     // 存檔失敗之後，這個時間以前不再試（每讀一頁就試一次、每次都失敗沒有意義）
     private DateTime _retryAfter = DateTime.MinValue;
 
