@@ -126,10 +126,10 @@ public sealed class MainForm : Form
         CheckJson(DigitsPath);
         _glyphs = GlyphStore.Load(GlyphsPath);
         _texts = TextResolver.Load(_glyphs, TextsPath);
-        LoadSavedFont();
         _counts = CountReader.Load(DigitsPath);
         _reader = new InventoryReader(_counts);
         _icons = LoadOrEmpty(IconsPath, IconBook.Load, () => new IconBook());
+        LoadSavedFont(); // 要在讀完圖示記錄之後：讀遊戲圖示時會用到它
         _store = new WarehouseStore(Path.GetDirectoryName(DataPath)!);
         _data = _store.Load(DataPath);
         _loadProblems.AddRange(_store.Problems);
