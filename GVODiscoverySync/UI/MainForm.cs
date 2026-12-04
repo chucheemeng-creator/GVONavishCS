@@ -45,6 +45,10 @@ public sealed partial class MainForm : Form
     // 遊戲字庫（遊戲資料夾裡的 0010\0000\00000000.bin）讀到了沒：讀到之後認得遊戲上的每一個字，不用再學。
     // 讀不到時照舊用內建、學到的字形
     private bool _fontLoaded;
+    // 讀到的字庫檔（介面上顯示）
+    private string _fontPath = "";
+    // 這次執行已經問過要不要選遊戲資料夾（按「開始讀取」時找不到字庫才問，每次執行只問一次）
+    private bool _fontAsked;
     // 這次執行已經從遊戲視窗找過遊戲資料夾（找不到時不要每次截圖都找）
     private bool _fontSearched;
     private readonly string? _nameAliasProblem;
@@ -86,6 +90,7 @@ public sealed partial class MainForm : Form
     private readonly Button _btnTestFile = new();
     private readonly Button _btnGameFolder = new();
     private readonly Label _lblStatus = new();
+    private readonly Label _lblFont = new();
     private readonly Label _lblSummary = new();
     private readonly ListView _list = new();
 
@@ -184,15 +189,24 @@ public sealed partial class MainForm : Form
         });
         SetupButton(_btnSaveScreen, "存下遊戲畫面", async (_, _) => await SaveScreenAsync());
         SetupButton(_btnTestFile, "用截圖檔測試…", async (_, _) => await TestFromFileAsync());
-        SetupButton(_btnGameFolder, "遊戲資料夾…", (_, _) => BrowseGameFolder());
-        buttons.Controls.AddRange([_btnStart, _btnWrite, _btnClear, _btnSaveScreen, _btnTestFile, _btnGameFolder]);
+        buttons.Controls.AddRange([_btnStart, _btnWrite, _btnClear, _btnSaveScreen, _btnTestFile]);
         top.Controls.Add(buttons, 1, 1);
         top.SetColumnSpan(buttons, 2);
 
-        // 第 3 列：狀態
+        // 第 3 列：遊戲字庫（讀到了沒、從哪裡讀的）
+        top.Controls.Add(new Label { Text = "字庫：", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 4, 0) }, 0, 2);
+        _lblFont.AutoSize = true;
+        _lblFont.Anchor = AnchorStyles.Left;
+        _lblFont.Margin = new Padding(0, 6, 0, 0);
+        top.Controls.Add(_lblFont, 1, 2);
+        SetupButton(_btnGameFolder, "遊戲資料夾…", (_, _) => BrowseGameFolder());
+        top.Controls.Add(_btnGameFolder, 2, 2);
+        UpdateFontLabel();
+
+        // 第 4 列：狀態
         _lblStatus.AutoSize = true;
         _lblStatus.Margin = new Padding(0, 6, 0, 4);
-        top.Controls.Add(_lblStatus, 0, 2);
+        top.Controls.Add(_lblStatus, 0, 3);
         top.SetColumnSpan(_lblStatus, 3);
 
         _list.Dock = DockStyle.Fill;
@@ -546,6 +560,7 @@ public sealed partial class MainForm : Form
         }
         else
         {
+            AskGameFolderIfNoFont();
             _lastMask = null;
             _processedMask = null;
             _retries = 0;
@@ -1175,14 +1190,61 @@ public sealed partial class MainForm : Form
     // 讀 folder 裡的遊戲字庫，加進字形表。讀到了回傳 true；error 是讀不到的原因
     private bool TryLoadGameFont(string folder, out string? error)
     {
-        GameFont? font = GameFont.TryLoad(GameFont.PathIn(folder), out error);
+        string path = GameFont.PathIn(folder);
+        GameFont? font = GameFont.TryLoad(path, out error);
         if (font is null)
         {
             return false;
         }
         _glyphs.AddFontGlyphs(font.FullGlyphs());
         _fontLoaded = true;
+        _fontPath = path;
+        UpdateFontLabel();
         return true;
+    }
+
+    // 介面上的「字庫：」那一行：讀到了顯示檔案位置，沒讀到用紅字提醒
+    private void UpdateFontLabel()
+    {
+        if (_fontLoaded)
+        {
+            _lblFont.Text = $"已讀取遊戲字庫，認得 {_glyphs.Count:N0} 個字（{_fontPath}）";
+            _lblFont.ForeColor = UiColors.Pick(Color.DarkGreen, Color.LightGreen);
+        }
+        else
+        {
+            _lblFont.Text = "沒有遊戲字庫，只用內建和學到的字形。開始讀取時會從遊戲視窗找，找不到請按「遊戲資料夾…」。";
+            _lblFont.ForeColor = UiColors.Pick(Color.Firebrick, Color.LightCoral);
+        }
+    }
+
+    // 按「開始讀取」時還沒有遊戲字庫：先從遊戲視窗找，找不到就問使用者要不要自己選遊戲資料夾（每次執行只問一次）。
+    // 不選也照樣讀取（用內建、學到的字形）
+    private void AskGameFolderIfNoFont()
+    {
+        if (_fontLoaded)
+        {
+            return;
+        }
+        if (_window.TryGetClientArea(out _, out _))
+        {
+            _fontSearched = false; // 剛剛找到遊戲視窗：馬上找一次
+            FindGameFontOnce();
+        }
+        if (_fontLoaded || _fontAsked)
+        {
+            return;
+        }
+        _fontAsked = true;
+        if (MessageBox.Show(this,
+                "找不到遊戲字庫（遊戲資料夾裡的 0010\\0000\\00000000.bin）。\n\n" +
+                "有遊戲字庫時，程式一開始就認得遊戲上的每一個字，讀得更快、更準。" +
+                "程式會先從執行中的遊戲找；遊戲沒開、或用系統管理員身分執行時找不到。\n\n" +
+                "要現在選擇遊戲安裝的資料夾嗎？（選「否」也可以照常讀取，只用內建和學到的字形）",
+                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+        {
+            BrowseGameFolder();
+        }
     }
 
     // 狀態列用：字形從哪裡來
