@@ -8,6 +8,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GVODiscoverySync.Ocr;
 using GVODiscoverySync.Recognition;
 using GVOWarehouse.Imaging;
@@ -56,10 +57,16 @@ public sealed class StoragePane
 
     /// <summary>捲軸的拉桿（沒有時是 null）。</summary>
     public (int Top, int Length)? Thumb { get; init; }
+
+    /// <summary>名稱框蓋住了捲軸：拉桿的位置、長度量不準，不知道捲到第幾列。</summary>
+    public bool ThumbCovered { get; init; }
 }
 
-/// <summary>滑鼠停在收藏的物品上時跳出來的名稱框：停在哪一格（船長袋或檔案夾、第幾列第幾欄）、名稱那一行字。</summary>
-public sealed record StorageTooltip(bool InFolder, int Row, int Column, TextCells Name);
+/// <summary>
+/// 滑鼠停在收藏的物品上時跳出來的名稱框：停在哪一列（船長袋或檔案夾）、可能是哪幾欄、名稱那一行字。
+/// 名稱框太寬、會超出畫面右邊時，框被往左推，只知道停在左邊對得上的那幾欄（Columns 不只一個）。
+/// </summary>
+public sealed record StorageTooltip(bool InFolder, int Row, IReadOnlyList<int> Columns, TextCells Name);
 
 public sealed class StorageView
 {
@@ -213,19 +220,68 @@ public sealed class StorageReader(CountReader counts)
         {
             for (int row = 0; row < StorageLayout.VisibleRows; row++)
             {
-                for (int col = 0; col < StorageLayout.Columns; col++)
-                {
-                    int fx = ox + col * InventoryLayout.SlotPitch, fy = oy + pane * StorageLayout.FolderOffsetY + row * InventoryLayout.SlotPitch;
+                    int fy = oy + pane * StorageLayout.FolderOffsetY + row * InventoryLayout.SlotPitch;
                     int gap = popup.Top - (fy + InventoryLayout.SlotSize);
-                    if (Math.Abs(popup.Left - fx) <= 3 && gap is >= 0 and <= 14
+                    if (gap is < 0 or > 14)
+                    {
+                        continue;
+                    }
+                    // 框的右邊貼著畫面邊（被往左推）：停著的格子在框的左邊的右側；不然框的左邊就是那一格的左邊
+                    bool pushed = popup.Right >= image.Width - 8;
+                    List<int> columns = [];
+                    for (int c = 0; c < StorageLayout.Columns; c++)
+                    {
+                        int fx = ox + c * InventoryLayout.SlotPitch;
+                        if (pushed ? fx >= popup.Left - 3 : Math.Abs(popup.Left - fx) <= 3)
+                        {
+                            columns.Add(c);
+                        }
+                    }
+                    if (columns.Count > 1)
+                    {
+                        columns = NarrowByCursor(image, ox, fy, columns);
+                    }
+                    if (columns.Count > 0
                         && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, TooltipNameMaxCells, InventoryReader.PanelInk) is TextCells name)
                     {
-                        return new StorageTooltip(pane == 1, row, col, name);
+                        return new StorageTooltip(pane == 1, row, columns, name);
                     }
-                }
             }
         }
         return null;
+    }
+
+    // 滑鼠游標（黃色的箭頭）畫在畫面上：箭頭的尖端在停著的那一格裡面。
+    // 只有一格有明顯比較多的黃色點，就是那一格；看不出來時維持原來的幾格
+    private const int CursorMinPixels = 10;
+
+    private static int CursorPixels(PixelImage image, int fx, int fy)
+    {
+        int count = 0;
+        for (int y = fy; y < fy + InventoryLayout.SlotSize + 6 && y < image.Height; y++)
+        {
+            for (int x = fx; x < fx + InventoryLayout.SlotSize + 2 && x < image.Width; x++)
+            {
+                int o = y * image.Stride + x * 4;
+                if (image.Data[o + 2] >= 235 && image.Data[o + 1] is >= 190 and <= 245 && image.Data[o] <= 70)
+                {
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static List<int> NarrowByCursor(PixelImage image, int ox, int fy, List<int> columns)
+    {
+        int[] counts = new int[columns.Count];
+        for (int i = 0; i < columns.Count; i++)
+        {
+            counts[i] = CursorPixels(image, ox + columns[i] * InventoryLayout.SlotPitch, fy);
+        }
+        int best = Array.IndexOf(counts, counts.Max());
+        bool clear = counts[best] >= CursorMinPixels && counts.Where((_, i) => i != best).All(c => c * 2 < counts[best]);
+        return clear ? [columns[best]] : columns;
     }
 
     private StoragePane ReadPane(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom)? popup)
@@ -251,6 +307,7 @@ public sealed class StorageReader(CountReader counts)
                     {
                         IconLeft = fx + 1,
                         IconTop = fy + 1,
+                        Cursor = CursorPixels(image, fx, fy) >= CursorMinPixels,
                     });
                 }
             }
@@ -260,6 +317,9 @@ public sealed class StorageReader(CountReader counts)
             Slots = slots,
             Capacity = TextCells.Read(image, ox + StorageLayout.CapacityX, oy + StorageLayout.CapacityY, StorageLayout.CapacityMaxCells, InventoryReader.LabelInk),
             Thumb = ReadThumb(image, ox, oy),
+            ThumbCovered = popup is (int pl2, int pt2, int pr2, int pb2)
+                && pl2 <= ox + StorageLayout.ScrollX + 2 && pr2 >= ox + StorageLayout.ScrollX - 2
+                && pt2 <= oy + StorageLayout.TrackBottom && pb2 >= oy + StorageLayout.TrackTop,
         };
     }
 

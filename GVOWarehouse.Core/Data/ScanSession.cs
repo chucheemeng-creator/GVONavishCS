@@ -202,6 +202,13 @@ public sealed partial class ScanSession(string character, string place = "")
 
     private readonly Dictionary<int, int> _emptyViews = [];
 
+    /// <summary>直接指定物品數、格數（「收藏數 2/ 2」讀不出來時、或測試用）。</summary>
+    public void SetCapacity(int items, int capacity)
+    {
+        ItemCount = items;
+        Capacity = capacity;
+    }
+
     /// <summary>
     /// 套用收藏視窗裡的一塊（船長袋或檔案夾；這個記錄的 Place 要對得上）。
     /// 格數從「收藏數 2/ 2」讀，捲軸算出第幾列；沒有說明欄，名稱只能靠圖示、或使用者指定。
@@ -212,6 +219,17 @@ public sealed partial class ScanSession(string character, string place = "")
         {
             ItemCount = items;
             Capacity = capacity;
+        }
+        if (Capacity is null)
+        {
+            // 還不知道有幾格（「收藏數」被名稱框蓋住、或沒讀到）：不知道捲到第幾列，這個畫面先不記
+            WaitingForItemCount = true;
+            VisibleIndexes = [];
+            return;
+        }
+        if (pane.ThumbCovered && TotalRows > 0)
+        {
+            return; // 名稱框蓋住了捲軸，不知道捲到第幾列：這個畫面的格子先不更新（維持上次的位置）
         }
         int totalRows = StorageLayout.TotalRows(Capacity);
         TotalRows = totalRows;
@@ -224,6 +242,10 @@ public sealed partial class ScanSession(string character, string place = "")
             int index = (FirstVisibleRow + slot.Row) * StorageLayout.Columns + slot.Column;
             visible.Add(index);
             _emptyViews.Remove(index);
+            if (slot.Cursor && _slots.ContainsKey(index))
+            {
+                continue; // 滑鼠游標蓋住了圖示和數量：這一格維持原來的記錄
+            }
             if (!_slots.TryGetValue(index, out SlotState? state) || !state.Icon.SameAs(slot.Icon))
             {
                 state = new SlotState(slot.Icon);
@@ -403,14 +425,42 @@ public sealed partial class ScanSession(string character, string place = "")
         => _slots.TryGetValue(index, out SlotState? state) ? EntryOf(state, book) : null;
 
     /// <summary>
-    /// 滑鼠停在收藏視窗第 index 格上，跳出來的名稱框寫著 name：這一格就是它（同一個圖示有好幾種物品時只能這樣分）。
+    /// 滑鼠停在收藏視窗的某一格上，跳出來的名稱框寫著 name（同一個圖示有好幾種物品時只能這樣分）。
+    /// 只知道停在 row 列的哪幾欄 columns 之一時（名稱框被往左推）：只看圖示對得上這個名稱的格子，
+    /// 還有好幾格的話，優先看還沒有名稱的；剩下一格才記，不然不記（回傳 false）。
     /// </summary>
-    public void AssignFromTooltip(int index, ItemName name)
+    public bool AssignFromTooltip(int row, IReadOnlyList<int> columns, ItemName name, IconBook book)
     {
-        if (_slots.TryGetValue(index, out SlotState? state))
+        List<int> candidates = [];
+        foreach (int column in columns)
         {
-            state.Assigned = name;
+            int index = (FirstVisibleRow + row) * StorageLayout.Columns + column;
+            if (!_slots.TryGetValue(index, out SlotState? state))
+            {
+                continue;
+            }
+            IconEntry? entry = EntryOf(state, book);
+            if (entry is not null && entry.Names.Count > 0 && !entry.Names.Exists(n => IconBook.SameName(n.Name, name.Name)))
+            {
+                continue; // 這一格的圖示不可能是這個名稱
+            }
+            candidates.Add(index);
         }
+        if (candidates.Count > 1)
+        {
+            List<int> unnamed = [.. candidates.Where(i => _slots[i].Assigned is null && !(EntryOf(_slots[i], book)?.Names.Count == 1))];
+            if (unnamed.Count >= 1)
+            {
+                candidates = unnamed;
+            }
+        }
+        if (candidates.Count != 1)
+        {
+            return false;
+        }
+        ItemName known = EntryOf(_slots[candidates[0]], book)?.Names.Find(n => IconBook.SameName(n.Name, name.Name)) ?? name;
+        _slots[candidates[0]].Assigned = known;
+        return true;
     }
 
     /// <summary>使用者填了第 index 格的數量（讀不出來的時候）。</summary>

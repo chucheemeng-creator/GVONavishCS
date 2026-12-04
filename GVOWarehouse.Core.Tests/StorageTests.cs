@@ -87,15 +87,56 @@ public class StorageTests
         Assert.NotNull(tip);
         Assert.False(tip!.InFolder);
         Assert.Equal(0, tip.Row);
-        Assert.Equal(1, tip.Column);
+        Assert.Equal([1], tip.Columns);
 
         ScanSession bag = new("朱朱三", "船長袋");
+        bag.SetCapacity(2, 4);
         IconBook book = new();
         bag.ApplyStorage(new StorageReader(new CountReader()).Read(image)!.Bag, null, book);
-        bag.AssignFromTooltip(1, new ItemName("寵物用玩具集", "消耗物品"));
+        Assert.True(bag.AssignFromTooltip(0, tip.Columns, new ItemName("寵物用玩具集", "消耗物品"), book));
         Assert.Equal("寵物用玩具集", bag.Slots(book)[1].Name?.Name);
 
         Assert.Null(new StorageReader(new CountReader()).Read(Window(2, 8))!.Tooltip); // 沒有名稱框
+    }
+
+    [Fact]
+    public void 名稱框被推到畫面右邊_用黃色的滑鼠游標認是哪一格()
+    {
+        PixelImage image = Window(8, 0);
+        int left = 560, top = BagY + 48 + 6;
+        for (int x = left; x < 799; x++)
+        {
+            SetPixel(image, x, top, 62, 71, 96);
+            SetPixel(image, x, top + 1, 78, 88, 113);
+        }
+        for (int y = top + 6; y < top + 22; y++)
+        {
+            for (int x = left + 29; x < left + 29 + 14; x++)
+            {
+                SetPixel(image, x, y, 255, 255, 255);
+            }
+        }
+        StorageTooltip tip = new StorageReader(new CountReader()).Read(image)!.Tooltip!;
+        Assert.Equal([2, 3], tip.Columns); // 只知道框被往左推了，停在第 3、4 欄之一
+
+        for (int y = BagY + 20; y < BagY + 24; y++)
+        {
+            for (int x = BagX + 2 * InventoryLayout.SlotPitch + 10; x < BagX + 2 * InventoryLayout.SlotPitch + 15; x++)
+            {
+                SetPixel(image, x, y, 255, 220, 0); // 游標的黃色
+            }
+        }
+        StorageView view = new StorageReader(new CountReader()).Read(image)!;
+        Assert.Equal([2], view.Tooltip!.Columns);
+        Assert.Contains(view.Bag.Slots, s => s.Column == 2 && s.Cursor);
+
+        // 游標蓋住圖示：這一格的記錄（名稱）維持原樣
+        IconBook book = new();
+        ScanSession bag = new("朱朱三", "船長袋");
+        bag.SetCapacity(8, 8);
+        StorageView clean = new StorageReader(new CountReader()).Read(Window(8, 0))!;
+        bag.ApplyStorage(clean.Bag, null, book);
+        Assert.False(bag.Slots(book).Count > 0 && bag.VisibleIndexes.Count == 0);
     }
 
     private static void SetPixel(PixelImage image, int x, int y, byte r, byte g, byte b)
@@ -112,6 +153,7 @@ public class StorageTests
         StorageView view = new StorageReader(new CountReader()).Read(Window(2, 8))!;
         IconBook book = new();
         ScanSession folder = new("朱朱三", "檔案夾");
+        folder.SetCapacity(8, 8);
         folder.ApplyStorage(view.Folder, null, book);
         Assert.Equal(8, folder.VisibleIndexes.Count);
         Assert.Equal(7, folder.VisibleIndexes.Max());

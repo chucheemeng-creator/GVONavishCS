@@ -581,10 +581,7 @@ public sealed class MainForm : Form
         // 滑鼠停在某一格上，跳出名稱框：名稱框寫的就是這一格（共用圖示的物品靠這個分，不用手填）
         if (view.Tooltip is StorageTooltip tip && _texts.Resolve(tip.Name) is string tipName)
         {
-            ScanSession target = tip.InFolder ? folder : bag;
-            int index = (target.FirstVisibleRow + tip.Row) * StorageLayout.Columns + tip.Column;
-            string category = target.EntryFor(index, _icons)?.Names.FirstOrDefault(n => n.Name == tipName)?.Category ?? "";
-            target.AssignFromTooltip(index, new ItemName(tipName, category));
+            (tip.InFolder ? folder : bag).AssignFromTooltip(tip.Row, tip.Columns, new ItemName(tipName, ""), _icons);
         }
         RefreshSlots();
         foreach (ScanSession s in new[] { bag, folder })

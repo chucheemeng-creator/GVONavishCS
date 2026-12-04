@@ -25,6 +25,9 @@ public sealed record VisibleSlot(int Row, int Column, bool Selected, IconImage I
     /// <summary>灰框裡面左上角的點（截圖上的座標）。</summary>
     public int IconLeft { get; init; }
     public int IconTop { get; init; }
+
+    /// <summary>滑鼠游標（黃色箭頭）停在這一格上，圖示被蓋住了一部分（收藏視窗用）。</summary>
+    public bool Cursor { get; init; }
 }
 
 /// <summary>讀一次持有物品視窗的結果。</summary>
