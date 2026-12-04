@@ -268,6 +268,47 @@ public sealed class InventoryReader(CountReader counts)
                 bestScore = score;
             }
         }
+        return best ?? LocateFromSlots(frames, set);
+    }
+
+    // 說明欄的大圖示是很亮的圖示（白色的書）時，邊會蓋到灰框而認不出來：只用格子的灰框找。
+    // 每個灰框都可能是第幾列第幾行，各算一次原點，看哪個原點最多格子對得上（同分時取最左上的，也就是第一個有物品的格子）
+    private static (int X, int Y)? LocateFromSlots(List<(int X, int Y)> frames, HashSet<(int, int)> set)
+    {
+        (int X, int Y)? best = null;
+        int bestScore = 2; // 至少要有 3 格
+        HashSet<(int, int)> tried = [];
+        foreach ((int x, int y) in frames)
+        {
+            for (int row = 0; row < InventoryLayout.VisibleRows; row++)
+            {
+                for (int col = 0; col < InventoryLayout.Columns; col++)
+                {
+                    int ox = x - col * InventoryLayout.SlotPitch, oy = y - row * InventoryLayout.SlotPitch;
+                    if (!tried.Add((ox, oy)))
+                    {
+                        continue;
+                    }
+                    int score = 0;
+                    for (int r = 0; r < InventoryLayout.VisibleRows; r++)
+                    {
+                        for (int c = 0; c < InventoryLayout.Columns; c++)
+                        {
+                            int fx = ox + c * InventoryLayout.SlotPitch, fy = oy + r * InventoryLayout.SlotPitch;
+                            if (set.Contains((fx, fy)) || set.Contains((fx + InventoryLayout.SelectedShift, fy + InventoryLayout.SelectedShift)))
+                            {
+                                score++;
+                            }
+                        }
+                    }
+                    if (score > bestScore || (score == bestScore && best is (int bx, int by) && (ox, oy).CompareTo((bx, by)) > 0))
+                    {
+                        best = (ox, oy);
+                        bestScore = score;
+                    }
+                }
+            }
+        }
         return best;
     }
 
@@ -297,8 +338,10 @@ public sealed class InventoryReader(CountReader counts)
         {
             return false;
         }
-        if (!IsGray179(image, x + size - 1, y) || !IsGray179(image, x, y + size - 1)
-            || !IsGray179(image, x + size - 1, y + size - 1))
+        // 三個角（左上角由呼叫的人看）至少兩個是灰色：很亮的圖示（白色的書）會蓋到一個角
+        int grayCorners = (IsGray179(image, x + size - 1, y) ? 1 : 0) + (IsGray179(image, x, y + size - 1) ? 1 : 0)
+            + (IsGray179(image, x + size - 1, y + size - 1) ? 1 : 0);
+        if (grayCorners < 2)
         {
             return false;
         }

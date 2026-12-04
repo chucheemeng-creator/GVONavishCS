@@ -147,6 +147,10 @@ public sealed class IconBook
         return previous[official.Length] <= max;
     }
 
+    /// <summary>兩個名稱是不是同一個：間隔號（·、‧、・）在遊戲上是同一個字形，不看。</summary>
+    public static bool SameName(string a, string b)
+        => a == b || a.Replace('·', '・').Replace('‧', '・').Replace('･', '・') == b.Replace('·', '・').Replace('‧', '・').Replace('･', '・');
+
     private IconImage? _checkedIcon;
     private int _checkedVersion = -1;
     private IconEntry? _checkedEntry;
@@ -167,7 +171,17 @@ public sealed class IconBook
             _checkedIcon = icon;
             _checkedVersion = Version;
         }
-        return _checkedEntry is { Names: [ItemName only] } && only.Name != read.Name ? only : read;
+        if (_checkedEntry is null)
+        {
+            return read;
+        }
+        // 名稱一樣（間隔號有好幾種寫法，字形是同一個）：用遊戲的寫法
+        ItemName? same = _checkedEntry.Names.Find(n => SameName(n.Name, read.Name));
+        if (same is not null)
+        {
+            return new ItemName(same.Name, read.Category != "" ? read.Category : same.Category);
+        }
+        return _checkedEntry.Names is [ItemName only] ? only : read;
     }
 
     /// <summary>每次有變（新的圖示、名稱）就加一：記著比對結果的地方用來判斷要不要重新比對。</summary>

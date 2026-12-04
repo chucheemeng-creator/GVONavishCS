@@ -199,6 +199,7 @@ internal sealed class GameText
         foreach (char c in text)
         {
             bool ok = c is >= ' ' and <= '~'
+                || c is >= '\u00A0' and <= '\u024F' // 間隔號「·」和帶符號的拉丁字母
                 || c is >= '‐' and <= '‧'
                 || c is >= '←' and <= '◿'
                 || c is >= '　' and <= 'ヿ'

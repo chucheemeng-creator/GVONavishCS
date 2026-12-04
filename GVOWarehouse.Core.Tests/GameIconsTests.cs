@@ -305,7 +305,7 @@ public sealed class GameIconsTests : IDisposable
         book.AttachGame(icons);
         Assert.Equal(new ItemName("白虎頭盔", "頭部裝備物"), book.CheckWithGame(Slot(2), wrong));
         ItemName right = new("白虎頭盔", "");
-        Assert.Equal(right, book.CheckWithGame(Slot(2), right));
+        Assert.Equal(new ItemName("白虎頭盔", "頭部裝備物"), book.CheckWithGame(Slot(2), right)); // 名稱對、類別沒讀到：補上遊戲的類別
         ItemName shared = new("高級藍寶石", "消耗物品"); // 好幾個名稱的圖示：讀到的是其中一個，照讀到的
         Assert.Equal(shared, book.CheckWithGame(Slot(4), shared));
         ItemName unknown = new("不知道的東西", "");
@@ -362,5 +362,17 @@ public sealed class GameIconsTests : IDisposable
     {
         Assert.Equal("速射砲18門", NameCleaner.Clean("丨速射砲18門"));
         Assert.Equal("蒸汽船", NameCleaner.Clean("丨蒸汽船丿"));
+    }
+
+    [Fact]
+    public void 間隔號有好幾種寫法_說明欄讀到的名稱對得上遊戲的()
+    {
+        GameIcons icons = Build();
+        IconBook book = new();
+        book.AttachGame(icons);
+        Assert.True(IconBook.SameName("東亞的護具·祕傳書", "東亞的護具・祕傳書"));
+        Assert.False(IconBook.SameName("東亞的護具祕傳書", "東亞的護具・祕傳書"));
+        // 兩個物品共用圖示：讀到的名稱和其中一個只差間隔號，用遊戲的寫法
+        Assert.Equal(new ItemName("高級紅寶石", "消耗物品"), book.CheckWithGame(Slot(4), new ItemName("高級紅寶石", "")));
     }
 }
