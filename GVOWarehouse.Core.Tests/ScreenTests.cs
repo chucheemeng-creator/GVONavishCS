@@ -255,17 +255,17 @@ public class ScreenTests
     }
 
     [Fact]
-    public void 數字4_斜線橫線的數字也學得起來()
+    public void 數字4_斜線橫線的數字內建就讀得出來()
     {
         // bag49-bottom.png：第 1 列第 2 格是 4 個、第 4 列第 2 格也是 4 個；「4」有幾直行只有一、兩個點
         InventoryView v = Read("bag49-bottom.png");
         PixelImage img = Screen("bag49-bottom.png");
         VisibleSlot a = v.Slots.Single(x => x.Row == 0 && x.Column == 1), b = v.Slots.Single(x => x.Row == 3 && x.Column == 1);
         CountReader reader = new();
-        Assert.Null(reader.Read(img, a.IconLeft, a.IconTop).Value);
-        Assert.True(reader.Learn(img, a.IconLeft, a.IconTop, 4));
-        Assert.Contains('4', reader.KnownDigits);
+        Assert.Equal(4, reader.Read(img, a.IconLeft, a.IconTop).Value);
         Assert.Equal(4, reader.Read(img, b.IconLeft, b.IconTop).Value);
+        Assert.Contains('4', reader.KnownDigits);
+        Assert.Equal("0123456789", string.Concat(reader.KnownDigits.OrderBy(c => c)));
     }
 
     [Fact]
