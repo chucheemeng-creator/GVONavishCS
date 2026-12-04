@@ -957,12 +957,32 @@ public sealed class MainForm : Form
         }
         else if (!_fontAsked)
         {
-            // 遊戲開著、卻找不到字庫：主動請使用者選遊戲資料夾（每次執行只問一次）
+            // 遊戲開著、卻找不到遊戲資料夾（例如遊戲用系統管理員身分執行）：請使用者指定，沒有資料夾就不讓它算了
+            // （每次執行只主動問一次；取消了也可以按上面的「遊戲字庫」按鈕再選）
             _fontAsked = true;
-            if (MessageBox.Show(this, "找不到遊戲字庫，名稱有英文字母、數字、或沒學過的字時會讀不出來。\n要現在選遊戲安裝的資料夾嗎？（選過一次就會記住）",
-                    "遊戲字庫", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            PromptForGameFolder();
+        }
+    }
+
+    private void PromptForGameFolder()
+    {
+        while (_font is null)
+        {
+            if (MessageBox.Show(this,
+                    "程式找不到遊戲安裝的資料夾。\n\n遊戲的字庫、物品圖示和名稱都從那個資料夾讀（只讀，不改任何檔案），沒有它名稱和圖示就讀不準。\n請選遊戲安裝的資料夾（有 GVOnline.exe、0010 資料夾的那一個），選過一次就會記住。",
+                    "請選遊戲資料夾", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
             {
-                ChooseGameFolder();
+                SetStatus("還沒有遊戲資料夾：按上面紅字的「遊戲字庫」按鈕選遊戲安裝的資料夾。");
+                return;
+            }
+            if (!ChooseGameFolder(askReplace: false))
+            {
+                // 選的資料夾不對（ChooseGameFolder 已經說明）：再問一次；取消選資料夾就不再追問
+                if (_lastFolderDialogCancelled)
+                {
+                    SetStatus("還沒有遊戲資料夾：按上面紅字的「遊戲字庫」按鈕選遊戲安裝的資料夾。");
+                    return;
+                }
             }
         }
     }
@@ -977,13 +997,17 @@ public sealed class MainForm : Form
                 + (_gameIcons is null ? "\n物品圖示：沒有（讀不到或還在讀）" : $"\n物品圖示：{_gameIcons.Count:N0} 個圖示、{_gameIcons.NameCount:N0} 個名稱"));
     }
 
-    private void ChooseGameFolder()
+    private bool _lastFolderDialogCancelled;
+
+    private bool ChooseGameFolder(bool askReplace = true)
     {
-        if (_font is not null
+        _lastFolderDialogCancelled = false;
+        if (askReplace && _font is not null
             && MessageBox.Show(this, $"已經載入遊戲字庫：\n{_fontFolder}\n（{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。\n要改用別的遊戲資料夾嗎？",
                 "遊戲字庫", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
-            return;
+            _lastFolderDialogCancelled = true;
+            return false;
         }
         using FolderBrowserDialog dialog = new()
         {
@@ -992,17 +1016,20 @@ public sealed class MainForm : Form
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
-            return;
+            _lastFolderDialogCancelled = true;
+            return false;
         }
         if (LoadFont(dialog.SelectedPath, remember: true))
         {
             SetStatus($"載入了遊戲字庫：{_fontFolder}（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。");
+            return true;
         }
-        else if (_lblStatus.Text.StartsWith("遊戲字庫讀不了", StringComparison.Ordinal) == false)
+        if (_lblStatus.Text.StartsWith("遊戲字庫讀不了", StringComparison.Ordinal) == false)
         {
             MessageBox.Show(this, $"這個資料夾裡找不到字庫檔：\n{GameFont.PathIn(dialog.SelectedPath)}\n\n請選遊戲安裝的資料夾（有 GVOnline.exe 的那一個）。",
                 "遊戲字庫", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+        return false;
     }
 
     private void EditAccount()
