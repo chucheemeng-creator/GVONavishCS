@@ -1160,7 +1160,8 @@ public sealed class MainForm : Form
             {
                 _counts.SaveIfDirty(DigitsPath);
             }
-            if (!_readOnly.Contains(GlyphsPath))
+            // 有遊戲字庫時不存字形檔：字形都從字庫來，不需要另外記（沒有字庫時才存學到的）
+            if (_font is null && !_readOnly.Contains(GlyphsPath))
             {
                 _glyphs.SaveIfDirty(GlyphsPath, force);
             }
