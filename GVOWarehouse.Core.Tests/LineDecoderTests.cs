@@ -146,4 +146,17 @@ public class LineDecoderTests
         resolver.Teach(unreadable, "手動改的", confirmed: false);
         Assert.Equal("手動改的", resolver.Resolve(unreadable));
     }
+
+    [Fact]
+    public void 有字庫時_使用者確認的名稱不學字形()
+    {
+        GameFont font = BuildFont();
+        GlyphStore store = StoreWith(font);
+        TextResolver resolver = new(store) { Font = font };
+        TextCells line = Line("一", 1);
+        resolver.Teach(line, "二", confirmed: true); // 別字：字形是「一」、使用者打了「二」
+        Assert.Null(store.ReadExact([new Glyph(new ushort[TextResolver.CellHeight])])); // 空白格不會被學成字
+        Assert.Equal("一", resolver.Resolve(line)); // 字庫讀出來的才算
+        Assert.False(store.Dirty);
+    }
 }
