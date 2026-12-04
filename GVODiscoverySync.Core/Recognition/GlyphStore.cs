@@ -138,6 +138,7 @@ public sealed class GlyphStore
     // 遊戲上同一個字可能有兩種寫法（「彗」在有的名稱裡是另一種字形），只留一種的話兩種會輪流把對方換掉
     private void Set(char c, Glyph glyph)
     {
+        _snapCandidates = null;
         _glyphs.TryGetValue(c, out Glyph? old);
         if (_variants.TryGetValue(c, out List<Glyph>? others))
         {
@@ -164,6 +165,7 @@ public sealed class GlyphStore
 
     private void AddVariant(char c, Glyph glyph)
     {
+        _snapCandidates = null;
         if (IsChar(c, glyph))
         {
             return;
@@ -282,9 +284,10 @@ public sealed class GlyphStore
     /// </summary>
     public Glyph Snap(Glyph raw)
     {
+        (char Char, Glyph Glyph)[] candidates = SnapCandidates();
         Glyph? best = null;
         int bestDistance = int.MaxValue;
-        foreach (Glyph glyph in _glyphs.Values.Concat(_variants.Values.SelectMany(v => v)))
+        foreach ((_, Glyph glyph) in candidates)
         {
             int distance = glyph.Distance(raw);
             if (distance < bestDistance)
@@ -301,24 +304,37 @@ public sealed class GlyphStore
         // 否則有兩種相近字形的字會因為「不夠明顯」而認不出來
         HashSet<char> same = _chars.TryGetValue(best.ToString(), out HashSet<char>? chars) ? chars : [];
         int second = int.MaxValue;
-        foreach ((char c, Glyph glyph) in _glyphs)
+        foreach ((char c, Glyph glyph) in candidates)
         {
             if (!same.Contains(c))
             {
                 second = Math.Min(second, glyph.Distance(raw));
             }
         }
-        foreach ((char c, List<Glyph> others) in _variants)
-        {
-            if (!same.Contains(c))
-            {
-                foreach (Glyph glyph in others)
-                {
-                    second = Math.Min(second, glyph.Distance(raw));
-                }
-            }
-        }
         return second - (long)bestDistance >= 5 ? best : Glyph.Unreadable;
+    }
+
+    // Snap 只在這些字之間找（null＝全部）：見 SetSnapScope
+    private HashSet<char>? _snapScope;
+
+    // Snap 要比的字形（範圍內每個字的主要字形和另一種字形）。字形表改了就清掉，下次 Snap 時重做：
+    // 讀了遊戲字庫之後有兩萬多個字，每一格都重新篩一次太慢（放大顯示時一頁要 Snap 上千格）
+    private (char Char, Glyph Glyph)[]? _snapCandidates;
+
+    private (char Char, Glyph Glyph)[] SnapCandidates()
+        => _snapCandidates ??= [.. _glyphs.Where(p => _snapScope is null || _snapScope.Contains(p.Key)).Select(p => (p.Key, p.Value))
+            .Concat(_variants.Where(p => _snapScope is null || _snapScope.Contains(p.Key)).SelectMany(p => p.Value.Select(g => (p.Key, g))))];
+
+    /// <summary>
+    /// 放大顯示時 Snap 只在這些字之間找最像的（null＝所有認得的字）。
+    /// 發現物同步設成 Excel 名稱裡出現的字：讀了遊戲字庫之後認得兩萬多個字，全部都比的話慢十幾倍，
+    /// 長得像的字也多很多，「明顯比第二像的更像」的門檻（用 1,849 個字量的）就常常過不了；
+    /// 清單上只會出現 Excel 裡的名稱，所以只比這些字就夠了。
+    /// </summary>
+    public void SetSnapScope(IEnumerable<char>? chars)
+    {
+        _snapScope = chars is null ? null : [.. chars];
+        _snapCandidates = null;
     }
 
     /// <summary>這一列每一格認出來的字（不認得的是「？」），除錯輸出用。</summary>
@@ -506,6 +522,7 @@ public sealed class GlyphStore
                 Dirty = true; // 之前學到的和字庫不一樣：下次存檔時從檔案裡清掉
             }
         }
+        _snapCandidates = null;
         return changed;
     }
 
