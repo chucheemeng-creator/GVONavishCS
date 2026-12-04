@@ -108,6 +108,9 @@ public sealed class MainForm : Form
 
     // 遊戲自己的字庫（遊戲資料夾裡的 0010\0000\00000000.bin）：讀到了就用它認得每一個字，包括英文字母、數字
     private GameFont? _font;
+    private string? _fontFolder;
+    private bool _fontAsked;
+    private readonly ToolTip _tips = new();
     private IntPtr _fontTriedWindow;
     private readonly ListView _results = new();
     private readonly Label _lblResults = new();
@@ -866,6 +869,7 @@ public sealed class MainForm : Form
         _glyphs.AddFontGlyphs(font.FullGlyphs());
         _texts.Font = font;
         _font = font;
+        _fontFolder = folder;
         if (remember)
         {
             try
@@ -906,19 +910,33 @@ public sealed class MainForm : Form
         _fontTriedWindow = _window.WindowHandle;
         if (_window.TryGetGameFolder() is string folder && LoadFont(folder, remember: true))
         {
-            SetStatus($"找到遊戲字庫了（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字），之後用它認字。");
+            SetStatus($"找到遊戲字庫了：{_fontFolder}（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字），之後用它認字。");
+        }
+        else if (!_fontAsked)
+        {
+            // 遊戲開著、卻找不到字庫：主動請使用者選遊戲資料夾（每次執行只問一次）
+            _fontAsked = true;
+            if (MessageBox.Show(this, "找不到遊戲字庫，名稱有英文字母、數字、或沒學過的字時會讀不出來。\n要現在選遊戲安裝的資料夾嗎？（選過一次就會記住）",
+                    "遊戲字庫", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                ChooseGameFolder();
+            }
         }
     }
 
     private void UpdateFontButton()
     {
         _btnFont.Text = _font is null ? "遊戲字庫：沒有" : "遊戲字庫：已載入";
+        _btnFont.ForeColor = _font is null ? Color.Firebrick : SystemColors.ControlText;
+        _tips.SetToolTip(_btnFont, _font is null
+            ? "還沒有遊戲字庫：按這裡選遊戲安裝的資料夾"
+            : $"{_fontFolder}\n{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字");
     }
 
     private void ChooseGameFolder()
     {
         if (_font is not null
-            && MessageBox.Show(this, $"已經載入遊戲字庫（{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。\n要改用別的遊戲資料夾嗎？",
+            && MessageBox.Show(this, $"已經載入遊戲字庫：\n{_fontFolder}\n（{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。\n要改用別的遊戲資料夾嗎？",
                 "遊戲字庫", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
@@ -934,7 +952,7 @@ public sealed class MainForm : Form
         }
         if (LoadFont(dialog.SelectedPath, remember: true))
         {
-            SetStatus($"載入了遊戲字庫（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。");
+            SetStatus($"載入了遊戲字庫：{_fontFolder}（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。");
         }
         else if (_lblStatus.Text.StartsWith("遊戲字庫讀不了", StringComparison.Ordinal) == false)
         {
