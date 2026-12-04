@@ -110,7 +110,7 @@ public sealed class MainForm : Form
     private GameFont? _font;
     private string? _fontFolder;
     private GameIcons? _gameIcons;
-    private Task<(GameIcons? Icons, string? Error)>? _iconsTask;
+    private Task<(GameIcons? Icons, string? Error, Dictionary<IconEntry, IconEntry?> Matches)>? _iconsTask;
     private bool _fontAsked;
     private readonly ToolTip _tips = new();
     private IntPtr _fontTriedWindow;
@@ -892,10 +892,16 @@ public sealed class MainForm : Form
     // 讀遊戲的圖示和名稱（背景執行，要一兩秒）：格子裡的圖示不用在遊戲裡點過就認得
     private void StartLoadingGameIcons(string folder)
     {
+        IconBook book = _icons;
+        Dictionary<IconEntry, IconEntry?> matches = [];
         _iconsTask = Task.Run(() =>
         {
             GameIcons? icons = GameIcons.TryLoad(folder, out string? error);
-            return (icons, error);
+            if (icons is not null)
+            {
+                matches = book.MatchWithGame(icons); // 自己學的圖示對遊戲的記錄（用來更正以前讀錯的）
+            }
+            return (icons, error, matches);
         });
     }
 
@@ -906,14 +912,18 @@ public sealed class MainForm : Form
             return;
         }
         _iconsTask = null;
-        (GameIcons? icons, string? error) = task.IsFaulted ? (null, task.Exception?.GetBaseException().Message) : task.Result;
+        (GameIcons? icons, string? error, Dictionary<IconEntry, IconEntry?> matches) = task.IsFaulted
+            ? (null, task.Exception?.GetBaseException().Message, [])
+            : task.Result;
         _gameIcons = icons;
+        int repaired = icons is null ? 0 : _icons.RepairFromGame(icons, matches);
         _icons.AttachGame(icons);
         UpdateFontButton();
         RefreshSlots();
         SetStatus(icons is null
             ? $"遊戲的圖示讀不了（{error}），還是要在遊戲裡點一下物品讓程式學。"
-            : $"讀到遊戲的物品圖示了：{icons.Count:N0} 個圖示、{icons.NameCount:N0} 個名稱，格子裡的圖示不用點就認得（好幾個物品共用的圖示還是要點）。");
+            : $"讀到遊戲的物品圖示了：{icons.Count:N0} 個圖示、{icons.NameCount:N0} 個名稱，格子裡的圖示不用點就認得（好幾個物品共用的圖示還是要點）。"
+            + (repaired > 0 ? $"另外更正了 {repaired} 個以前讀錯的名稱、類別。" : ""));
     }
 
     private void LoadSavedFont()

@@ -62,6 +62,85 @@ public sealed class IconBook
         Version++; // 格子的比對結果要重來
     }
 
+    /// <summary>
+    /// 自己學的記錄裡，每個圖示在遊戲檔案裡對到的記錄（背景執行：比對要花時間，給 AttachGame 用）。
+    /// 圖示已經在遊戲檔案裡的，文字辨識讀錯的名稱和類別可以用遊戲的更正（見 RepairFromGame）。
+    /// </summary>
+    public Dictionary<IconEntry, IconEntry?> MatchWithGame(GameIcons game)
+        => _entries.ToList().ToDictionary(e => e, e => game.Match(e.Icon));
+
+    /// <summary>
+    /// 讀到遊戲檔案之後，更正以前文字辨識記錯的：遊戲檔案裡有這個圖示時，
+    /// 名稱和遊戲的某個名稱只差一兩個字的（例如「無圓帽」「甲獎霣」）換成遊戲的名稱；
+    /// 類別不正常的（例如「砲種船身砲)」「船隻所」）換成遊戲的類別。
+    /// 名稱和遊戲的差很多的不動（有些物品遊戲檔案裡的名稱不是畫面上顯示的，例如船隻所有權證）。回傳更正了幾筆。
+    /// </summary>
+    public int RepairFromGame(GameIcons game, IReadOnlyDictionary<IconEntry, IconEntry?> matches)
+    {
+        int repaired = 0;
+        foreach ((IconEntry entry, IconEntry? gameEntry) in matches)
+        {
+            if (gameEntry is null || gameEntry.Names.Count == 0 || !_entries.Contains(entry))
+            {
+                continue;
+            }
+            string? onlyCategory = gameEntry.Names.Select(n => n.Category).Distinct().Count() == 1 ? gameEntry.Names[0].Category : null;
+            List<ItemName> fixedNames = [];
+            foreach (ItemName name in entry.Names)
+            {
+                ItemName result = name;
+                ItemName? official = gameEntry.Names.Find(g => g.Name == name.Name)
+                    ?? gameEntry.Names.Find(g => NearMiss(name.Name, g.Name));
+                if (official is not null)
+                {
+                    result = new ItemName(official.Name, name.Category != "" && game.IsValidCategory(name.Category)
+                        ? GameIcons.NormalizeCategory(name.Category) : official.Category);
+                }
+                else if ((name.Category == "" || !game.IsValidCategory(name.Category)) && onlyCategory is not null)
+                {
+                    result = new ItemName(name.Name, onlyCategory);
+                }
+                if (result != name)
+                {
+                    repaired++;
+                }
+                if (!fixedNames.Exists(n => n.Name == result.Name))
+                {
+                    fixedNames.Add(result);
+                }
+            }
+            entry.Names.Clear();
+            entry.Names.AddRange(fixedNames);
+        }
+        if (repaired > 0)
+        {
+            Changed();
+        }
+        return repaired;
+    }
+
+    // 文字辨識讀錯的名稱：和遊戲的名稱只差一兩個字（長度至少 3，差的字不超過長度的 1/3、至少可以差 1 個）
+    private static bool NearMiss(string read, string official)
+    {
+        int max = Math.Max(1, Math.Min(read.Length, official.Length) / 3);
+        if (Math.Min(read.Length, official.Length) < 3 || Math.Abs(read.Length - official.Length) > max)
+        {
+            return false;
+        }
+        int[] previous = Enumerable.Range(0, official.Length + 1).ToArray();
+        for (int i = 1; i <= read.Length; i++)
+        {
+            int[] current = new int[official.Length + 1];
+            current[0] = i;
+            for (int j = 1; j <= official.Length; j++)
+            {
+                current[j] = Math.Min(Math.Min(previous[j] + 1, current[j - 1] + 1), previous[j - 1] + (read[i - 1] == official[j - 1] ? 0 : 1));
+            }
+            previous = current;
+        }
+        return previous[official.Length] <= max;
+    }
+
     private IconImage? _checkedIcon;
     private int _checkedVersion = -1;
     private IconEntry? _checkedEntry;

@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
 using GVOWarehouse.Recognition;
 using Xunit;
@@ -324,5 +325,31 @@ public sealed class GameIconsTests : IDisposable
 
         File.WriteAllBytes(Path.Combine(_folder, "0010", "0001", "sb000000.bin"), new byte[10]);
         Assert.Null(GameIcons.TryLoad(_folder, out error));
+    }
+
+    [Fact]
+    public void 讀到遊戲檔案後_更正以前文字辨識記錯的名稱和類別()
+    {
+        GameIcons icons = Build();
+        IconBook book = new();
+        book.Learn(Slot(2), new ItemName("白虎頭盔", "頭部裝備物)")); // 類別讀壞了
+        book.Learn(Slot(2), new ItemName("白虎頭-", "頭部裝備物")); // 名稱讀錯了
+        book.Learn(Slot(1), new ItemName("多彩錦緞裙裝", "身體裝備物"));
+        book.Learn(Slot(5), new ItemName("Rum 酒", "消耗物品"));
+        book.Learn(Slot(5), new ItemName("遊戲沒寫的名字", "消耗物品")); // 名稱和遊戲的差很多：不動（有些物品遊戲檔案裡的名稱不是畫面上顯示的）
+        book.Learn(Slot(99), new ItemName("遊戲裡沒有的", "亂碼")); // 圖示在遊戲裡沒有：不動
+
+        Assert.True(icons.IsValidCategory("消耗物品（小）"));
+        Assert.False(icons.IsValidCategory("消耗物品（小)"));
+        Assert.True(icons.IsValidCategory("頭部裝備物"));
+        Assert.False(icons.IsValidCategory("頭部裝備物)"));
+        Assert.False(icons.IsValidCategory("船隻所"));
+
+        int repaired = book.RepairFromGame(icons, book.MatchWithGame(icons));
+        Assert.Equal(2, repaired);
+        Assert.Equal([new ItemName("白虎頭盔", "頭部裝備物")], book.Entries.Single(e => e.Icon.SameAs(Slot(2))).Names);
+        Assert.Equal(["Rum 酒", "遊戲沒寫的名字"], book.Entries.Single(e => e.Icon.SameAs(Slot(5))).Names.Select(n => n.Name));
+        Assert.Equal([new ItemName("遊戲裡沒有的", "亂碼")], book.Entries.Single(e => e.Icon.SameAs(Slot(99))).Names);
+        Assert.Equal(0, book.RepairFromGame(icons, book.MatchWithGame(icons)));
     }
 }

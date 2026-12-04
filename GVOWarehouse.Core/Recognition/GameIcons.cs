@@ -62,6 +62,34 @@ public sealed class GameIcons
     /// <summary>有幾張圖示（有名稱的）。</summary>
     public int Count => _images.Count;
 
+    /// <summary>遊戲裡的類別名稱（身體裝備物、砲種……）。</summary>
+    public HashSet<string> Categories { get; } = [];
+
+    /// <summary>
+    /// 這個類別文字是不是正常的：是遊戲的類別名稱，或是類別名稱後面接一組全形括號（例如「砲種（船身砲）」）。
+    /// 文字辨識讀壞的（少了括號、半形括號、讀到一半、錯字）不是。
+    /// </summary>
+    public bool IsValidCategory(string category)
+    {
+        category = NormalizeCategory(category);
+        if (Categories.Contains(category))
+        {
+            return true;
+        }
+        foreach (string known in Categories)
+        {
+            if (category.Length > known.Length + 2 && category.StartsWith(known + "（", StringComparison.Ordinal)
+                && category.EndsWith('）') && category.IndexOf('（', known.Length + 1) < 0 && category.IndexOf('）') == category.Length - 1)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>間隔號有好幾種寫法（·、‧、・），遊戲的類別用「‧」。</summary>
+    public static string NormalizeCategory(string category) => category.Replace('·', '‧').Replace('・', '‧');
+
     /// <summary>有幾個物品名稱。</summary>
     public int NameCount { get; private set; }
 
@@ -89,6 +117,10 @@ public sealed class GameIcons
             {
                 image.Signature = (icons.Decode(image) ?? throw new InvalidDataException("圖片解壓縮失敗")).Signature;
                 icons.NameCount += image.Names.Count;
+                foreach (ItemName name in image.Names)
+                {
+                    icons.Categories.Add(name.Category);
+                }
             }
             error = null;
             return icons;
