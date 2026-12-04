@@ -242,7 +242,7 @@ public sealed class StorageReader(CountReader counts)
                         columns = NarrowByCursor(image, ox, fy, columns);
                     }
                     if (columns.Count > 0
-                        && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, TooltipNameMaxCells, InventoryReader.PanelInk) is TextCells name)
+                        && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, Math.Clamp((popup.Right - popup.Left - TooltipNameX - 4) / Glyph.Width, 1, TooltipNameMaxCells), InventoryReader.PanelInk) is TextCells name)
                     {
                         return new StorageTooltip(pane == 1, row, columns, name);
                     }
