@@ -22,8 +22,14 @@ using GVOWarehouse.Imaging;
 namespace GVOWarehouse.Recognition;
 
 /// <summary>畫面上的一行字：每一格（一個中文字寬）的字形。</summary>
-public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y)
+public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y, bool[]? ink = null)
 {
+    /// <summary>
+    /// 這一行每個點是不是筆畫（一列一列接起來：第 y 列第 x 個點是 Ink[y * Cells.Count * Glyph.Width + x]）。
+    /// 一格一格切的 Cells 只適合全形字；有半形字（8 點寬）時要從這裡一個點一個點讀（見 LineDecoder）。
+    /// </summary>
+    public bool[] Ink { get; } = ink ?? [];
+
     /// <summary>每一格的字形。</summary>
     public IReadOnlyList<Glyph> Cells { get; } = cells;
 
@@ -70,6 +76,15 @@ public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y)
         {
             count = width / Glyph.Width;
         }
+        int total = count * Glyph.Width;
+        bool[] dots = new bool[total * TextResolver.CellHeight];
+        for (int y = 0; y < TextResolver.CellHeight; y++)
+        {
+            for (int x = 0; x < total; x++)
+            {
+                dots[y * total + x] = ink(image, left + x, top + y);
+            }
+        }
         List<Glyph> glyphs = [];
         for (int i = 0; i < count; i++)
         {
@@ -79,13 +94,13 @@ public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y)
                 int bits = 0;
                 for (int x = 0; x < Glyph.Width; x++)
                 {
-                    bits = (bits << 1) | (ink(image, left + i * Glyph.Width + x, top + y) ? 1 : 0);
+                    bits = (bits << 1) | (dots[y * total + i * Glyph.Width + x] ? 1 : 0);
                 }
                 rows[y] = (ushort)bits;
             }
             glyphs.Add(new Glyph(rows));
         }
-        return new TextCells(glyphs, left, top);
+        return new TextCells(glyphs, left, top, dots);
     }
 }
 

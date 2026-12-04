@@ -135,4 +135,32 @@ public class GameFontTests
         Assert.Equal(0, store.AddFontGlyphs([new('–', right)]));
         Assert.Equal("一", store.ReadExact([right]));
     }
+
+    private static Glyph Row(int y) => new(Enumerable.Range(0, 20).Select(i => (ushort)(i == y ? 0xFFFF : 0)).ToArray());
+
+    [Fact]
+    public void A_variant_that_is_another_fonts_glyph_survives_and_font_glyphs_are_locked()
+    {
+        string path = Path.Combine(Path.GetTempPath(), "does-not-exist-" + Guid.NewGuid().ToString("N") + ".json");
+        GlyphStore store = GlyphStore.Load(path, includeBuiltIn: false);
+        Glyph lai = Row(4), simple = Row(9), junk = Row(6);
+        Glyph one = Row(14);
+        store.LearnPicked("來", [lai]);
+        store.LearnPicked("来", [simple]);
+        store.LearnPicked("一", [one]);
+        store.LearnPicked("來一", [simple, one]); // 使用者指定：Excel 的「來」在遊戲上是「来」的字形
+        store.LearnPicked("來一", [junk, one]);   // 另一個不相干的字形（學錯的）
+        Assert.Equal(GlyphVerdict.Full, store.Check("來", [simple]));
+        store.AddFontGlyphs([new('來', lai), new('来', simple), new('一', one)]);
+
+        Assert.Equal("來", store.ReadExact([lai]));
+        Assert.Equal(GlyphVerdict.Full, store.Check("來", [simple])); // 使用者指定的對照還在
+        Assert.Equal("？", store.Read([junk])); // 學錯的清掉了
+
+        // 字庫來的字不會因為連續兩次看到不一樣的字形就被換掉
+        Glyph other = Row(12);
+        store.Learn("來", [other]);
+        store.Learn("來", [other]);
+        Assert.Equal("來", store.ReadExact([lai]));
+    }
 }
