@@ -18,7 +18,7 @@ public class SessionTests
     private static InventoryView Read(string file) => new InventoryReader(new CountReader()).Read(ScreenTests.Screen(file))!;
 
     [Fact]
-    public void 點過的物品記住圖示_選取中的那一格就是說明欄的物品()
+    public void 選取中的那一格就是說明欄的物品_但不自動記圖示()
     {
         IconBook book = new();
         ScanSession session = new("朱朱三");
@@ -27,7 +27,7 @@ public class SessionTests
         Assert.Equal(44, session.ItemCount);
         Assert.Equal(50, session.Capacity);
         Assert.Equal(0, session.SelectedIndex);
-        Assert.Equal(1, book.Count);
+        Assert.Equal(0, book.Count); // 圖示以遊戲檔案為準，說明欄的名稱不自動記成圖示
 
         var slots = session.Slots(book);
         Assert.Equal(46, slots.Count); // 10 列：最後一列還沒看到，先列出最少會有的 46 格
@@ -82,7 +82,7 @@ public class SessionTests
     }
 
     [Fact]
-    public void 第二十一和二十二格是念珠_點一次兩格都認得()
+    public void 選取的那一格用說明欄的名稱_同圖示的另一格沒有遊戲檔案就不知道()
     {
         IconBook book = new();
         ScanSession session = new("小朱千");
@@ -91,7 +91,7 @@ public class SessionTests
         var slots = session.Slots(book);
         Assert.Equal(20, session.SelectedIndex);
         Assert.Equal(rosary, slots[20].Name);
-        Assert.Equal(rosary, slots[21].Name); // 同一個圖示
+        Assert.Null(slots[21].Name); // 同一個圖示：沒有遊戲檔案、說明欄也不會自動記，要選到它或指定
         Assert.Equal(1, slots[20].Count);
     }
 

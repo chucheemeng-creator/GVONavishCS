@@ -44,7 +44,8 @@ public sealed class MainForm : Form
     private static string TextsPath => Folder.PathOf("GVOWarehouse.Texts.json");
     private static string GlyphsPath => Folder.PathOf("GVOWarehouse.Glyphs.json");
     private static string DigitsPath => Folder.PathOf("GVOWarehouse.Digits.json");
-    private static string GameFolderPath => Folder.PathOf("GVOWarehouse.GameFolder.txt");
+    private static string WindowPath => Folder.PathOf("GVOWarehouse.Window.conf");
+    private static string GameFolderPath => Folder.PathOf("GVOWarehouse.GameFolder.conf");
 
     private readonly GameWindow _window = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 400 };
@@ -108,6 +109,11 @@ public sealed class MainForm : Form
 
     // 遊戲自己的字庫（遊戲資料夾裡的 0010\0000\00000000.bin）：讀到了就用它認得每一個字，包括英文字母、數字
     private GameFont? _font;
+    private string? _fontFolder;
+    private GameIcons? _gameIcons;
+    private Task<(GameIcons? Icons, string? Error, Dictionary<IconEntry, IconEntry?> Matches)>? _iconsTask;
+    private bool _fontAsked;
+    private readonly ToolTip _tips = new();
     private IntPtr _fontTriedWindow;
     private readonly ListView _results = new();
     private readonly Label _lblResults = new();
@@ -121,10 +127,10 @@ public sealed class MainForm : Form
         CheckJson(DigitsPath);
         _glyphs = GlyphStore.Load(GlyphsPath);
         _texts = TextResolver.Load(_glyphs, TextsPath);
-        LoadSavedFont();
         _counts = CountReader.Load(DigitsPath);
         _reader = new InventoryReader(_counts);
         _icons = LoadOrEmpty(IconsPath, IconBook.Load, () => new IconBook());
+        LoadSavedFont(); // 要在讀完圖示記錄之後：讀遊戲圖示時會用到它
         _store = new WarehouseStore(Path.GetDirectoryName(DataPath)!);
         _data = _store.Load(DataPath);
         _loadProblems.AddRange(_store.Problems);
@@ -142,8 +148,58 @@ public sealed class MainForm : Form
         {
             _closing = true;
             _timer.Stop();
+            SaveWindowBounds();
             SaveStores(force: true);
         };
+    }
+
+    // 記住視窗的大小和位置（關掉時存在 GVOWarehouse.Window.conf：x y 寬 高 是否最大化）；
+    // 下次開時放回去。位置已經不在任何螢幕上（拔掉了螢幕、換了解析度）時不用，照預設的位置
+    private void SaveWindowBounds()
+    {
+        try
+        {
+            Rectangle b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            AtomicFile.WriteAllText(WindowPath,
+                string.Create(CultureInfo.InvariantCulture, $"{b.X} {b.Y} {b.Width} {b.Height} {(WindowState == FormWindowState.Maximized ? 1 : 0)}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 存不了：下次用預設的
+        }
+    }
+
+    private void RestoreWindowBounds()
+    {
+        try
+        {
+            if (!File.Exists(WindowPath))
+            {
+                return;
+            }
+            string[] parts = File.ReadAllText(WindowPath).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 4 || !parts.Take(4).All(p => int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            {
+                return;
+            }
+            int[] n = [.. parts.Take(4).Select(p => int.Parse(p, CultureInfo.InvariantCulture))];
+            Rectangle saved = new(n[0], n[1], Math.Max(n[2], MinimumSize.Width), Math.Max(n[3], MinimumSize.Height));
+            // 標題列至少要有一塊在螢幕上，才拖得動
+            Rectangle title = new(saved.X, saved.Y, saved.Width, 30);
+            if (!System.Windows.Forms.Screen.AllScreens.Any(sc => Rectangle.Intersect(sc.WorkingArea, title) is { Width: >= 100, Height: >= 15 }))
+            {
+                return;
+            }
+            Bounds = saved;
+            if (parts.Length >= 5 && parts[4] == "1")
+            {
+                WindowState = FormWindowState.Maximized;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 讀不了：用預設的
+        }
     }
 
     // 檔案不是正常的 JSON：改名保留（連改名都不行時這次不存這個檔）
@@ -204,6 +260,7 @@ public sealed class MainForm : Form
         Size = new Size(720, 640);
         StartPosition = FormStartPosition.Manual;
         Location = new Point(System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea.Right - Width - 20 ?? 100, 60);
+        RestoreWindowBounds(); // 上次關掉時的大小和位置
 
         // 上方：角色、遊戲視窗
         FlowLayoutPanel top = new()
@@ -368,6 +425,7 @@ public sealed class MainForm : Form
         try
         {
             TryFindFontFromGame();
+            PollGameIcons();
             await ReadOnceAsync();
             SaveStores(force: false);
         }
@@ -866,6 +924,8 @@ public sealed class MainForm : Form
         _glyphs.AddFontGlyphs(font.FullGlyphs());
         _texts.Font = font;
         _font = font;
+        _fontFolder = folder;
+        StartLoadingGameIcons(folder);
         if (remember)
         {
             try
@@ -881,10 +941,53 @@ public sealed class MainForm : Form
         return true;
     }
 
+    // 讀遊戲的圖示和名稱（背景執行，要一兩秒）：格子裡的圖示不用在遊戲裡點過就認得
+    private void StartLoadingGameIcons(string folder)
+    {
+        IconBook book = _icons;
+        Dictionary<IconEntry, IconEntry?> matches = [];
+        _iconsTask = Task.Run(() =>
+        {
+            GameIcons? icons = GameIcons.TryLoad(folder, out string? error);
+            if (icons is not null)
+            {
+                matches = book.MatchWithGame(icons); // 自己學的圖示對遊戲的記錄（用來更正以前讀錯的）
+            }
+            return (icons, error, matches);
+        });
+    }
+
+    private void PollGameIcons()
+    {
+        if (_iconsTask is not { IsCompleted: true } task)
+        {
+            return;
+        }
+        _iconsTask = null;
+        (GameIcons? icons, string? error, Dictionary<IconEntry, IconEntry?> matches) = task.IsFaulted
+            ? (null, task.Exception?.GetBaseException().Message, [])
+            : task.Result;
+        _gameIcons = icons;
+        int repaired = icons is null ? 0 : _icons.RepairFromGame(icons, matches);
+        _icons.AttachGame(icons);
+        UpdateFontButton();
+        RefreshSlots();
+        SetStatus(icons is null
+            ? $"遊戲的圖示讀不了（{error}），還是要在遊戲裡點一下物品讓程式學。"
+            : $"讀到遊戲的物品圖示了：{icons.Count:N0} 個圖示、{icons.NameCount:N0} 個名稱，格子裡的圖示不用點就認得（好幾個物品共用的圖示還是要點）。"
+            + (repaired > 0 ? $"另外更正了 {repaired} 個以前讀錯的名稱、類別。" : ""));
+    }
+
     private void LoadSavedFont()
     {
         try
         {
+            // 以前存在 .txt（改叫 .conf 了）：搬過來
+            string oldPath = Folder.PathOf("GVOWarehouse.GameFolder.txt");
+            if (File.Exists(oldPath) && !File.Exists(GameFolderPath))
+            {
+                File.Move(oldPath, GameFolderPath);
+            }
             if (File.Exists(GameFolderPath) && File.ReadAllText(GameFolderPath).Trim() is { Length: > 0 } folder)
             {
                 LoadFont(folder, remember: false);
@@ -906,22 +1009,61 @@ public sealed class MainForm : Form
         _fontTriedWindow = _window.WindowHandle;
         if (_window.TryGetGameFolder() is string folder && LoadFont(folder, remember: true))
         {
-            SetStatus($"找到遊戲字庫了（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字），之後用它認字。");
+            SetStatus($"找到遊戲字庫了：{_fontFolder}（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字），之後用它認字。");
+        }
+        else if (!_fontAsked)
+        {
+            // 遊戲開著、卻找不到遊戲資料夾（例如遊戲用系統管理員身分執行）：請使用者指定，沒有資料夾就不讓它算了
+            // （每次執行只主動問一次；取消了也可以按上面的「遊戲字庫」按鈕再選）
+            _fontAsked = true;
+            PromptForGameFolder();
+        }
+    }
+
+    private void PromptForGameFolder()
+    {
+        while (_font is null)
+        {
+            if (MessageBox.Show(this,
+                    "程式找不到遊戲安裝的資料夾。\n\n遊戲的字庫、物品圖示和名稱都從那個資料夾讀（只讀，不改任何檔案），沒有它名稱和圖示就讀不準。\n請選遊戲安裝的資料夾（有 GVOnline.exe、0010 資料夾的那一個），選過一次就會記住。",
+                    "請選遊戲資料夾", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
+            {
+                SetStatus("還沒有遊戲資料夾：按上面紅字的「遊戲字庫」按鈕選遊戲安裝的資料夾。");
+                return;
+            }
+            if (!ChooseGameFolder(askReplace: false))
+            {
+                // 選的資料夾不對（ChooseGameFolder 已經說明）：再問一次；取消選資料夾就不再追問
+                if (_lastFolderDialogCancelled)
+                {
+                    SetStatus("還沒有遊戲資料夾：按上面紅字的「遊戲字庫」按鈕選遊戲安裝的資料夾。");
+                    return;
+                }
+            }
         }
     }
 
     private void UpdateFontButton()
     {
         _btnFont.Text = _font is null ? "遊戲字庫：沒有" : "遊戲字庫：已載入";
+        _btnFont.ForeColor = _font is null ? Color.Firebrick : SystemColors.ControlText;
+        _tips.SetToolTip(_btnFont, _font is null
+            ? "還沒有遊戲字庫：按這裡選遊戲安裝的資料夾"
+            : $"{_fontFolder}\n{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字"
+                + (_gameIcons is null ? "\n物品圖示：沒有（讀不到或還在讀）" : $"\n物品圖示：{_gameIcons.Count:N0} 個圖示、{_gameIcons.NameCount:N0} 個名稱"));
     }
 
-    private void ChooseGameFolder()
+    private bool _lastFolderDialogCancelled;
+
+    private bool ChooseGameFolder(bool askReplace = true)
     {
-        if (_font is not null
-            && MessageBox.Show(this, $"已經載入遊戲字庫（{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。\n要改用別的遊戲資料夾嗎？",
+        _lastFolderDialogCancelled = false;
+        if (askReplace && _font is not null
+            && MessageBox.Show(this, $"已經載入遊戲字庫：\n{_fontFolder}\n（{_font.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。\n要改用別的遊戲資料夾嗎？",
                 "遊戲字庫", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
-            return;
+            _lastFolderDialogCancelled = true;
+            return false;
         }
         using FolderBrowserDialog dialog = new()
         {
@@ -930,17 +1072,20 @@ public sealed class MainForm : Form
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
-            return;
+            _lastFolderDialogCancelled = true;
+            return false;
         }
         if (LoadFont(dialog.SelectedPath, remember: true))
         {
-            SetStatus($"載入了遊戲字庫（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。");
+            SetStatus($"載入了遊戲字庫：{_fontFolder}（{_font!.FullCount:N0} 個全形字、{_font.HalfCount} 個半形字）。");
+            return true;
         }
-        else if (_lblStatus.Text.StartsWith("遊戲字庫讀不了", StringComparison.Ordinal) == false)
+        if (_lblStatus.Text.StartsWith("遊戲字庫讀不了", StringComparison.Ordinal) == false)
         {
             MessageBox.Show(this, $"這個資料夾裡找不到字庫檔：\n{GameFont.PathIn(dialog.SelectedPath)}\n\n請選遊戲安裝的資料夾（有 GVOnline.exe 的那一個）。",
                 "遊戲字庫", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
+        return false;
     }
 
     private void EditAccount()
@@ -1073,7 +1218,8 @@ public sealed class MainForm : Form
             {
                 _counts.SaveIfDirty(DigitsPath);
             }
-            if (!_readOnly.Contains(GlyphsPath))
+            // 有遊戲字庫時不存字形檔：字形都從字庫來，不需要另外記（沒有字庫時才存學到的）
+            if (_font is null && !_readOnly.Contains(GlyphsPath))
             {
                 _glyphs.SaveIfDirty(GlyphsPath, force);
             }

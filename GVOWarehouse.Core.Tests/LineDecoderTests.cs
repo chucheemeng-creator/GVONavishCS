@@ -130,4 +130,33 @@ public class LineDecoderTests
         resolver.Font = font;
         Assert.Equal("I一A", resolver.Resolve(line));
     }
+
+    [Fact]
+    public void 有字庫時_讀得出來的以字庫為準_以前記的文字辨識結果不能蓋過它()
+    {
+        GameFont font = BuildFont();
+        TextResolver resolver = new(StoreWith(font));
+        TextCells line = Line("I一A", 2);
+        resolver.Teach(line, "少了字)", confirmed: false); // 以前文字辨識讀到的：少了字、全形括號讀成半形
+        Assert.Equal("少了字)", resolver.Resolve(line)); // 還沒有字庫：照記的
+        resolver.Font = font;
+        Assert.Equal("I一A", resolver.Resolve(line));
+        TextCells unreadable = Line("I一A", 2);
+        unreadable.Ink[12 * 32 + 3] = true; // 字庫讀不出來的：還是用記的
+        resolver.Teach(unreadable, "手動改的", confirmed: false);
+        Assert.Equal("手動改的", resolver.Resolve(unreadable));
+    }
+
+    [Fact]
+    public void 有字庫時_使用者確認的名稱不學字形()
+    {
+        GameFont font = BuildFont();
+        GlyphStore store = StoreWith(font);
+        TextResolver resolver = new(store) { Font = font };
+        TextCells line = Line("一", 1);
+        resolver.Teach(line, "二", confirmed: true); // 別字：字形是「一」、使用者打了「二」
+        Assert.Null(store.ReadExact([new Glyph(new ushort[TextResolver.CellHeight])])); // 空白格不會被學成字
+        Assert.Equal("一", resolver.Resolve(line)); // 字庫讀出來的才算
+        Assert.False(store.Dirty);
+    }
 }

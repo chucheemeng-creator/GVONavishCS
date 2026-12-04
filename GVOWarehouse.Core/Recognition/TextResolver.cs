@@ -141,6 +141,11 @@ public sealed class TextResolver
         {
             return null;
         }
+        // 有遊戲字庫時，字形就是遊戲畫的字，讀得出來的以它為準：以前文字辨識讀到的（可能少了字、全形括號讀成半形）不能蓋過它
+        if (Font is not null && (_glyphs.ReadExact(text.Cells) ?? LineDecoder.Decode(text, _glyphs, Font)) is string decoded)
+        {
+            return decoded;
+        }
         if (_known.TryGetValue(text.Key, out string? known))
         {
             return known;
@@ -216,7 +221,8 @@ public sealed class TextResolver
             _known[text.Key] = value;
             Dirty = true;
         }
-        if (value.Length == text.Cells.Count && value.All(IsFullWidth))
+        // 有遊戲字庫時不學字形：字庫已經有遊戲的每一個字，使用者打的名稱可能是別字（例如 Excel 的字），學了反而會弄亂字形表
+        if (Font is null && value.Length == text.Cells.Count && value.All(IsFullWidth))
         {
             if (confirmed)
             {

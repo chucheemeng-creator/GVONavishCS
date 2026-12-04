@@ -255,17 +255,17 @@ public class ScreenTests
     }
 
     [Fact]
-    public void 數字4_斜線橫線的數字也學得起來()
+    public void 數字4_斜線橫線的數字內建就讀得出來()
     {
         // bag49-bottom.png：第 1 列第 2 格是 4 個、第 4 列第 2 格也是 4 個；「4」有幾直行只有一、兩個點
         InventoryView v = Read("bag49-bottom.png");
         PixelImage img = Screen("bag49-bottom.png");
         VisibleSlot a = v.Slots.Single(x => x.Row == 0 && x.Column == 1), b = v.Slots.Single(x => x.Row == 3 && x.Column == 1);
         CountReader reader = new();
-        Assert.Null(reader.Read(img, a.IconLeft, a.IconTop).Value);
-        Assert.True(reader.Learn(img, a.IconLeft, a.IconTop, 4));
-        Assert.Contains('4', reader.KnownDigits);
+        Assert.Equal(4, reader.Read(img, a.IconLeft, a.IconTop).Value);
         Assert.Equal(4, reader.Read(img, b.IconLeft, b.IconTop).Value);
+        Assert.Contains('4', reader.KnownDigits);
+        Assert.Equal("0123456789", string.Concat(reader.KnownDigits.OrderBy(c => c)));
     }
 
     [Fact]
@@ -304,5 +304,42 @@ public class ScreenTests
         {
             Assert.False(Read(f).HasPopup, f);
         }
+    }
+
+    // 把一個方塊塗成指定的顏色（改畫面用）
+    private static void Paint(PixelImage image, int left, int top, int width, int height, byte value)
+    {
+        for (int y = top; y < top + height; y++)
+        {
+            for (int x = left; x < left + width; x++)
+            {
+                int o = y * image.Stride + x * 4;
+                image.Data[o] = image.Data[o + 1] = image.Data[o + 2] = value;
+            }
+        }
+    }
+
+    [Fact]
+    public void 說明欄的大圖示是很亮的圖示_蓋到灰框的角也找得到()
+    {
+        PixelImage image = Screen("inventory-top.png");
+        (int ox, int oy) = InventoryReader.Locate(image)!.Value;
+        int px = ox + InventoryLayout.PanelIconX, py = oy + InventoryLayout.PanelIconY;
+        Paint(image, px + 44, py, 4, 3, 255); // 右上角被白色的圖示蓋住
+        InventoryView? view = new InventoryReader(new CountReader()).Read(image);
+        Assert.NotNull(view);
+        Assert.NotNull(view!.PanelIcon);
+        Assert.NotNull(view.PanelName);
+        Assert.Equal((ox, oy), view.Origin);
+    }
+
+    [Fact]
+    public void 說明欄的大圖示整個認不出來_用格子的灰框也找得到視窗()
+    {
+        PixelImage image = Screen("inventory-top.png");
+        (int ox, int oy) = InventoryReader.Locate(image)!.Value;
+        int px = ox + InventoryLayout.PanelIconX, py = oy + InventoryLayout.PanelIconY;
+        Paint(image, px, py, InventoryLayout.SlotSize, InventoryLayout.SlotSize, 0); // 大圖示整個塗黑（沒有灰框）
+        Assert.Equal((ox, oy), InventoryReader.Locate(image));
     }
 }
