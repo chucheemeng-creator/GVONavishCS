@@ -60,10 +60,30 @@ public sealed class ShipMotion
     /// <summary>直接讀到的航向（度）；跟上一次差不超過這麼多度時，兩次取平均，避免讀數在 2 度之間跳來跳去。</summary>
     public double ObservedSmoothDegrees { get; set; } = 6;
 
+    /// <summary>
+    /// 直接讀到的航向有讀數誤差（約 ±1 度），遊戲的航向以 2 度為單位：讀數剛好落在兩格中間（例如 57 度）時，
+    /// 四捨五入會在兩格之間跳來跳去。已經顯示某一格時，讀數要超過這一格的範圍（±1 度）再多這麼多度，才換到另一格。
+    /// </summary>
+    public double StepHysteresisDegrees { get; set; } = 0.6;
+
+    /// <summary>座標推算的方向要用「直線走了這麼遠（世界座標單位）」以上才可靠：座標是整數，基準線越長，方向越準（100 格約 0.4 度）。</summary>
+    public double FitTrustBaseline { get; set; } = 60;
+
+    /// <summary>座標推算和直接讀到的航向差在這麼多度以內，才用座標推算的（差更多是在轉彎，直接讀到的才對）。</summary>
+    public double FitAgreeDegrees { get; set; } = 3;
+
     // 直接讀到的航向（度，平滑後）和讀到的時間
     private bool _hasObserved;
     private double _observed;
     private long _observedTime;
+
+    // 目前顯示的那一格（度，偶數）；還沒有時 _hasStep 是 false
+    private bool _hasStep;
+    private double _step;
+
+    // 座標推算的方向（度，沒有四捨五入）和這一段直線走了多遠；推算不出來時 _fitBaseline 是 0
+    private double _fitDegrees;
+    private double _fitBaseline;
 
     /// <summary>目前的航向（長度 1 的向量；世界座標 Y 向下）。還不知道時是 0 向量。</summary>
     public Vec2 Heading { get; private set; }
@@ -91,6 +111,8 @@ public sealed class ShipMotion
         _lastDeviationSide = 0;
         Heading = new Vec2(0, 0);
         _hasObserved = false;
+        _hasStep = false;
+        _fitBaseline = 0;
     }
 
     /// <summary>
@@ -121,6 +143,7 @@ public sealed class ShipMotion
     public void ClearObservedHeading()
     {
         _hasObserved = false;
+        _hasStep = false;
     }
 
     private bool IsObservedFresh(long timeMs) => _hasObserved && timeMs - _observedTime <= ObservedFreshMs;
@@ -132,8 +155,26 @@ public sealed class ShipMotion
         {
             return;
         }
-        double rad = _observed * Math.PI / 180.0;
-        Heading = RoundToGameAngle(new Vec2(Math.Sin(rad), -Math.Cos(rad)));
+
+        // 這一段直線走得夠遠、座標推算的方向又和直接讀到的差不多時，用座標推算的：
+        // 基準線長，方向比單張截圖的讀數準（直接讀到的有 ±1 度的誤差，剛好在兩格中間時會選錯格）。
+        // 差很多的是在轉彎（座標推算還沒跟上），這時直接讀到的才對。
+        double degrees = _observed;
+        if (_fitBaseline >= FitTrustBaseline && Math.Abs(((_fitDegrees - _observed + 540) % 360) - 180) <= FitAgreeDegrees)
+        {
+            degrees = _fitDegrees;
+        }
+
+        // 對齊遊戲的 2 度；已經顯示某一格時，要超過那一格再多一點才換，不要在兩格之間跳
+        double nearest = Math.Round(degrees / 2.0) * 2.0;
+        double fromStep = _hasStep ? Math.Abs(((degrees - _step + 540) % 360) - 180) : double.MaxValue;
+        if (!_hasStep || fromStep > 1.0 + StepHysteresisDegrees)
+        {
+            _step = ((nearest % 360) + 360) % 360;
+            _hasStep = true;
+        }
+        double rad = _step * Math.PI / 180.0;
+        Heading = new Vec2(Math.Sin(rad), -Math.Cos(rad));
     }
 
     /// <summary>加入新的座標。</summary>
@@ -196,11 +237,14 @@ public sealed class ShipMotion
         // 3. 用這一段的所有點算航向
         var first = _segment[0];
         double moved = Math.Sqrt((x - first.X) * (x - first.X) + (y - first.Y) * (y - first.Y));
+        _fitBaseline = 0;
         if (moved >= MinMoveForHeading && Fit(out double fvx, out double fvy, out _, out _, out _))
         {
             if (Math.Sqrt(fvx * fvx + fvy * fvy) >= MinSpeed)
             {
                 Heading = RoundToGameAngle(new Vec2(fvx, fvy));
+                _fitDegrees = (Math.Atan2(fvx, -fvy) * 180.0 / Math.PI + 360.0) % 360.0;
+                _fitBaseline = moved;
             }
         }
         else if (Heading.IsZero && moved > 0)
