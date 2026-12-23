@@ -30,7 +30,7 @@ public class SessionTests
         Assert.Equal(0, book.Count); // 圖示以遊戲檔案為準，說明欄的名稱不自動記成圖示
 
         var slots = session.Slots(book);
-        Assert.Equal(46, slots.Count); // 10 列：最後一列還沒看到，先列出最少會有的 46 格
+        Assert.Equal(45, slots.Count); // 捲軸算 10 列：最後一列還沒看到，先列出最少會有的 45 格
         Assert.Equal(Tarhan, slots[0].Name);
         Assert.Equal(SlotStatus.Done, slots[0].Status);
         Assert.Equal(1, slots[0].Count);
@@ -103,7 +103,7 @@ public class SessionTests
         ItemName rosary = new("艾蓮娜的念珠十字架項鍊", "飾品");
         ItemName deed = new("探險用輕木帆船", "船隻所有權證");
         session.Apply(Read("alt-bag-top.png"), "25/50", rosary, book);
-        Assert.Equal(26, session.Slots(book).Count); // 6 列：至少 26 格
+        Assert.Equal(25, session.Slots(book).Count); // 捲軸算 6 列：至少 25 格
         Assert.False(session.IsComplete(book)); // 最後一列還沒看過
 
         session.Apply(Read("alt-bag-bottom.png"), "25/50", deed, book);
@@ -194,7 +194,7 @@ public class SessionTests
         StoredItem tiger = inv.Items.Single(i => i.Name == "白虎頭");
         Assert.Equal(4, tiger.Count);
         Assert.Equal(4, tiger.Slots);
-        Assert.Equal(46 - 5, inv.Unresolved);
+        Assert.Equal(45 - 5, inv.Unresolved);
     }
 
     [Fact]
@@ -315,13 +315,96 @@ public class SessionTests
         IconBook book = new();
         ScanSession session = new("朱朱三");
         session.Apply(Read("bag49-top.png"), "49/50", null, book);
-        Assert.Equal((51, 55), session.EstimatedSlots);
-        Assert.Equal(51, session.Slots(book).Count);
+        Assert.Equal((50, 55), session.EstimatedSlots); // 剛好 50 格（10 列都滿）時捲軸也一樣長
+        Assert.Equal(50, session.Slots(book).Count);
 
         session.Apply(Read("bag49-bottom.png"), "49/50", null, book);
         Assert.True(session.IsLastRowSeen);
         Assert.Equal((54, 54), session.EstimatedSlots);
         Assert.Equal(54, session.Slots(book).Count);
+    }
+
+    // 用 full-last-row-bottom.png 的格子，換成別的捲動位置（只看格子的編號，圖示不重要）
+    private static InventoryView Scrolled(int top, int skipLast = 0)
+    {
+        InventoryView v = Read("full-last-row-bottom.png");
+        return new() { Origin = v.Origin, Slots = [.. v.Slots.Take(25 - skipLast)], Thumb = (top, 134) };
+    }
+
+    [Fact]
+    public void 最後一列是滿的_不會多算5格()
+    {
+        // 39 個物品加 6 張船隻所有權證，共 45 格（以前算成 50 格）
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Read("full-last-row-bottom.png"), "39/50", null, book);
+        Assert.Equal(9, session.TotalRows);
+        Assert.Equal(4, session.FirstVisibleRow);
+        Assert.Equal(Enumerable.Range(20, 25), session.VisibleIndexes.Order());
+        Assert.Equal((45, 45), session.EstimatedSlots);
+        Assert.Equal(45, session.Slots(book).Count);
+    }
+
+    [Fact]
+    public void 最後一列是滿的_從最上面一列一列捲下來()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        int[] tops = [0, 31, 61, 92, 122];
+        for (int row = 0; row < tops.Length; row++)
+        {
+            session.Apply(Scrolled(tops[row]), "39/50", null, book);
+            Assert.Equal(row, session.FirstVisibleRow);
+            Assert.Equal(45, session.Slots(book).Count);
+        }
+        Assert.True(session.IsLastRowSeen);
+        Assert.DoesNotContain(session.Slots(book), s => s.Status == SlotStatus.NotSeen);
+    }
+
+    [Fact]
+    public void 拖到中間看不出列數時記的格子_知道最後一列是滿的之後重新看()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Scrolled(0), "39/50", null, book);
+        session.Apply(Scrolled(110), "39/50", null, book); // 列和列中間：先當成 10 列
+        session.Apply(Scrolled(122), "39/50", null, book);
+        Assert.Equal(9, session.TotalRows);
+        Assert.Equal(45, session.Slots(book).Count);
+    }
+
+    [Fact]
+    public void 最後一列滿了之後_多一個或少一個物品()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Scrolled(0), "39/50", null, book);
+        session.Apply(Scrolled(122), "39/50", null, book);
+        Assert.Equal(45, session.Slots(book).Count);
+        // 多一個：46 格，最後一列只有 1 格
+        session.Apply(Scrolled(122, skipLast: 4), "40/50", null, book);
+        Assert.Equal(10, session.TotalRows);
+        Assert.Equal(46, session.Slots(book).Count);
+        // 又少一個：回到 45 格
+        session.Apply(Scrolled(122), "39/50", null, book);
+        Assert.Equal(9, session.TotalRows);
+        Assert.Equal(45, session.Slots(book).Count);
+    }
+
+    [Fact]
+    public void 最後一列是滿的_說明框蓋住最後一格時不改列數()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Scrolled(122), "39/50", null, book);
+        InventoryView v = Scrolled(122, skipLast: 2);
+        InventoryView popup = new() { Origin = v.Origin, Slots = v.Slots, Thumb = v.Thumb, Popup = (300, 330, 370, 380) };
+        for (int i = 0; i < 5; i++)
+        {
+            session.Apply(popup, "39/50", null, book);
+        }
+        Assert.Equal(9, session.TotalRows);
+        Assert.Equal(45, session.Slots(book).Count);
     }
 
     [Fact]

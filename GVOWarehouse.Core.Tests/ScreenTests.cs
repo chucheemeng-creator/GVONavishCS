@@ -255,6 +255,30 @@ public class ScreenTests
     }
 
     [Fact]
+    public void 最後一列是滿的_捲軸多算一列()
+    {
+        // full-last-row-bottom.png：39/50，加上 6 張船隻所有權證共 45 格 ＝ 9 列，拉桿卻和 49 格（10 列）一樣長
+        InventoryView view = Read("full-last-row-bottom.png");
+        Assert.Equal(25, view.Slots.Count);
+        Assert.Equal(Read("inventory-bottom.png").Thumb, view.Thumb);
+        Assert.Equal(10, InventoryLayout.TotalRows(view.Thumb, 39, 50));
+        Assert.True(InventoryLayout.AtBottom(view.Thumb!.Value));
+    }
+
+    [Theory]
+    [InlineData(31, 134, 10, true)]   // 9 列，捲了 1 列
+    [InlineData(61, 134, 10, true)]
+    [InlineData(92, 131, 10, true)]   // 長度少量幾個點也一樣
+    [InlineData(25, 134, 10, false)]  // 10 列，捲了 1 列
+    [InlineData(73, 134, 10, false)]
+    [InlineData(0, 134, 10, null)]    // 最上面、最下面：兩種都對得上
+    [InlineData(122, 134, 10, null)]
+    [InlineData(40, 134, 10, null)]   // 拖到列和列中間
+    [InlineData(111, 120, 11, false)] // bag49-mid.png（實測）
+    public void 從拉桿的位置看最後一列滿不滿(int top, int length, int scrollRows, bool? expected)
+        => Assert.Equal(expected, InventoryLayout.LastRowFullFromPosition((top, length), scrollRows));
+
+    [Fact]
     public void 數字4_斜線橫線的數字內建就讀得出來()
     {
         // bag49-bottom.png：第 1 列第 2 格是 4 個、第 4 列第 2 格也是 4 個；「4」有幾直行只有一、兩個點
