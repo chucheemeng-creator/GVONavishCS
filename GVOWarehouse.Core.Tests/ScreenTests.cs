@@ -266,6 +266,17 @@ public class ScreenTests
     }
 
     [Fact]
+    public void 灰色的E_和綠色的E分得出來()
+    {
+        // gray-e-top.png：灰色「E」是第 2、14、15、16、17 格；第 1、3、6、11、12、13 格是綠色的
+        Assert.Equal([2, 14, 15, 16, 17], Read("gray-e-top.png").Slots.Where(s => s.Icon.HasGrayE).Select(s => s.Row * 5 + s.Column + 1));
+        foreach (string f in new[] { "inventory-top.png", "alt-bag-top.png", "alt-bag-bottom.png", "bag49-top.png", "bag49-bottom.png" })
+        {
+            Assert.DoesNotContain(Read(f).Slots, s => s.Icon.HasGrayE);
+        }
+    }
+
+    [Fact]
     public void 右上角有不可交易標記的物品_認得出來()
     {
         // no-trade-badge.png：選取「名匠的秘傳」（40 個，白色的書），右上角有「不可交易」標記，說明欄的大圖示沒有

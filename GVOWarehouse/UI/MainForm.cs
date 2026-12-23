@@ -887,6 +887,11 @@ public sealed class MainForm : Form
         int click = slots.Count(s => s.Status is SlotStatus.NewIcon or SlotStatus.SharedIcon);
         int notSeen = slots.Count(s => s.Status == SlotStatus.NotSeen);
         int count = slots.Count(s => s.Status == SlotStatus.UnknownCount);
+        if (_session.CountMismatch(_icons) is (int expected, int actual))
+        {
+            return head + $"：全部讀完了，已自動儲存，但格數對不上：照遊戲的物品數應該有 {expected} 格，讀到 {actual} 格。"
+                + "可能有格子漏掉或編錯：請按「重新開始」，從最上面慢慢捲到最下面。";
+        }
         if (_session.IsComplete(_icons))
         {
             return head + $"：全部讀完了（{slots.Count} 格），已自動儲存。" + (_session.Place == "" ? "可以換下一個角色。" : "");

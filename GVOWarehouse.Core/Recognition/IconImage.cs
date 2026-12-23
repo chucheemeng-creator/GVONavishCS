@@ -55,6 +55,7 @@ public sealed class IconImage
         Signature = Average(rgb, 31, 1, Size - 2, 14);
         MiddleSignature = Average(rgb, 1, 18, Size - 2, 23);
         HasBadge = FindBadge(rgb);
+        HasGrayE = FindGrayE(rgb);
     }
 
     /// <summary>
@@ -68,6 +69,9 @@ public sealed class IconImage
 
     /// <summary>右上角蓋著「不可交易」標記。</summary>
     public bool HasBadge { get; }
+
+    /// <summary>左上角有灰色的「E」：這一格不算在遊戲左下角的物品數（「39/50」）裡；綠色的「E」有算。</summary>
+    public bool HasGrayE { get; }
 
     /// <summary>這個（可能蓋著標記的）圖示，特徵和 clean 的特徵夠不夠像；差很多就不用一個點一個點比。</summary>
     public bool SignatureMatches((int R, int G, int B) cleanSignature, (int R, int G, int B) cleanMiddle)
@@ -217,6 +221,31 @@ public sealed class IconImage
             }
         }
         return overlay;
+    }
+
+    // 灰色的「E」：三橫（第 5、9、13 列）和左邊一直，都是 (204,204,204)（實測每一格都一樣），再左邊兩點是黑邊
+    private static bool FindGrayE(byte[] rgb)
+    {
+        bool Is(int x, int y, int value)
+        {
+            int o = (y * Size + x) * 3;
+            return Math.Abs(rgb[o] - value) <= 6 && Math.Abs(rgb[o + 1] - value) <= 6 && Math.Abs(rgb[o + 2] - value) <= 6;
+        }
+        for (int i = 0; i <= 8; i++)
+        {
+            if (!Is(6, 5 + i, 204) || !Is(4, 5 + i, 0))
+            {
+                return false;
+            }
+        }
+        for (int x = 6; x <= 12; x++)
+        {
+            if (!Is(x, 5, 204) || !Is(x, 9, 204) || !Is(x, 13, 204))
+            {
+                return false;
+            }
+        }
+        return !Is(9, 7, 204) && !Is(9, 11, 204); // 中間是空的（不是一大塊灰色）
     }
 
     // 一塊（含邊）的平均顏色

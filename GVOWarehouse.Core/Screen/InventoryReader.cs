@@ -94,7 +94,7 @@ public static class InventoryLayout
 
     /// <summary>
     /// 總共有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
-    /// 有些物品不算在物品數裡（船隻所有權證，還有別的），所以不能只用「44/50」的 44 算；
+    /// 有些物品不算在物品數裡（船隻所有權證、左上角有灰色「E」的），所以不能只用「44/50」的 44 算；
     /// 物品數只用來當下限（至少要放得下這麼多物品）。
     /// 上限是格數（capacity）加上 ExtraSlots，擋掉估計過頭。
     /// 沒有拉桿（只有一頁）時最多 5 列。
@@ -114,7 +114,7 @@ public static class InventoryLayout
     public const int DefaultCapacity = 50;
 
     /// <summary>
-    /// 不算在物品數裡的物品最多有幾個（實測看過 11 個：遊戲寫 39/50，實際有 50 格，其中 6 個是船隻所有權證）。
+    /// 不算在物品數裡的物品最多有幾個（實測看過 11 個：遊戲寫 39/50，實際有 50 格，其中 6 個是船隻所有權證、5 個有灰色「E」）。
     /// </summary>
     public const int ExtraSlots = 11;
 

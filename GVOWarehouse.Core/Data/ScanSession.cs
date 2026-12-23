@@ -48,6 +48,9 @@ public sealed partial class ScanSession(string character, string place = "")
         public CountReading Count { get; set; }
         public int? CountOverride { get; set; }
         public ItemName? Assigned { get; set; }
+
+        /// <summary>左上角有灰色的「E」（不算在物品數裡；穿上、卸下會變，所以每次看到都更新）。</summary>
+        public bool GrayE { get; set; }
         public IconEntry? Entry { get; set; }
         public int EntryVersion { get; set; } = -1;
 
@@ -163,6 +166,7 @@ public sealed partial class ScanSession(string character, string place = "")
                 _slots[index] = state;
             }
             state.Count = slot.Count;
+            state.GrayE = slot.Icon.HasGrayE;
             state.SeenAtTop |= FirstVisibleRow == 0 && view.Thumb is (<= 1, _);
             if (slot.Selected)
             {
@@ -414,6 +418,25 @@ public sealed partial class ScanSession(string character, string place = "")
     {
         IReadOnlyList<SlotInfo> slots = Slots(book);
         return _lastRowSeen && slots.Count > 0 && slots.All(s => s.Status == SlotStatus.Done);
+    }
+
+    // 不算在物品數裡的類別
+    private const string DeedCategory = "船隻所有權證";
+
+    /// <summary>
+    /// 全部讀完後核對總數：總格數應該是左下角的物品數，加上不算在裡面的（灰色「E」的、船隻所有權證；兩種都是的只算一次）。
+    /// 對不上時回傳（應該有幾格, 讀到幾格）：可能有格子漏掉、編錯。
+    /// 對得上、還沒讀完、不知道物品數、或不是持有物品時回傳 null。
+    /// </summary>
+    public (int Expected, int Actual)? CountMismatch(IconBook book)
+    {
+        if (Place != "" || ItemCount is not int items || !IsComplete(book))
+        {
+            return null;
+        }
+        IReadOnlyList<SlotInfo> slots = Slots(book);
+        int uncounted = slots.Count(s => s.Name?.Category == DeedCategory || (_slots.TryGetValue(s.Index, out SlotState? state) && state.GrayE));
+        return items + uncounted == slots.Count ? null : (items + uncounted, slots.Count);
     }
 
     /// <summary>

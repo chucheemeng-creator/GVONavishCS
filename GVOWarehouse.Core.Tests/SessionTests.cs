@@ -349,6 +349,24 @@ public class SessionTests
         Assert.DoesNotContain(session.Slots(book), s => s.Status == SlotStatus.NotSeen);
     }
 
+    [Theory]
+    [InlineData("39/50", false)] // 39 ＋ 灰色「E」5 ＋ 船隻所有權證 6 ＝ 50
+    [InlineData("41/50", true)]
+    public void 全部讀完後核對總數(string capacity, bool mismatch)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Read("gray-e-top.png"), capacity, null, book);
+        session.Apply(Read("full-last-row-bottom.png"), capacity, null, book);
+        Assert.Null(session.CountMismatch(book)); // 還有沒名稱的格子：還不核對
+        for (int i = 0; i < 50; i++)
+        {
+            session.SetName(i, i >= 44 ? new ItemName("船隻所有權證", "船隻所有權證") : new ItemName($"物品{i}", "消耗物品"), book);
+        }
+        Assert.True(session.IsComplete(book));
+        Assert.Equal(mismatch ? (52, 50) : null, session.CountMismatch(book));
+    }
+
     [Fact]
     public void 右上角有不可交易標記的物品_點一下就知道名稱()
     {
