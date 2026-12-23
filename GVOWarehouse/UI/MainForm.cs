@@ -528,7 +528,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        string? capacity = await ResolveAsync(image, view.Capacity, InventoryReader.LabelInk);
+        string? capacity = InventoryReader.ReadCapacity(view.Capacity, _font) ?? await ResolveAsync(image, view.Capacity, InventoryReader.LabelInk);
         // 名稱、類別有字形表不認得的字時，先用已經知道的類別、以前記過的名稱對（唯一對得上才算），不行才用文字辨識
         string? name = await ResolveAsync(image, view.PanelName, InventoryReader.PanelInk, KnownNames());
         string? category = await ResolveAsync(image, view.PanelCategory, InventoryReader.PanelInk, KnownCategoryNames());

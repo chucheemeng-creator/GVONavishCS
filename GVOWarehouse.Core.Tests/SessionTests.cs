@@ -315,7 +315,7 @@ public class SessionTests
         IconBook book = new();
         ScanSession session = new("朱朱三");
         session.Apply(Read("bag49-top.png"), "49/50", null, book);
-        Assert.Equal((50, 55), session.EstimatedSlots); // 剛好 50 格（10 列都滿）時捲軸也一樣長
+        Assert.Equal((50, 54), session.EstimatedSlots); // 剛好 50 格（10 列都滿）時捲軸也一樣長
         Assert.Equal(50, session.Slots(book).Count);
 
         session.Apply(Read("bag49-bottom.png"), "49/50", null, book);
@@ -397,6 +397,24 @@ public class SessionTests
         // 沒有從最上面捲下來：前面 20 格還沒看過
         Assert.All(slots.Take(20), s => Assert.Equal(SlotStatus.NotSeen, s.Status));
         Assert.DoesNotContain(slots.Skip(20), s => s.Status == SlotStatus.NotSeen);
+    }
+
+    [Theory]
+    [InlineData(0, 165, null)]    // 8 列（35 格）
+    [InlineData(3, 162, null)]    // 頂端沒量到，看起來像捲到中間
+    [InlineData(3, 162, "39/50")]
+    public void 打開時在最上面_第一次量錯拉桿_後來會更正(int top, int length, string? capacity)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        InventoryView v = Scrolled(0);
+        session.Apply(new() { Origin = v.Origin, Slots = v.Slots, Thumb = (top, length) }, null, null, book);
+        for (int i = 0; i < 3; i++)
+        {
+            session.Apply(new() { Origin = v.Origin, Slots = v.Slots, Thumb = (0, 135) }, capacity, null, book);
+        }
+        Assert.Equal((45, 49), session.EstimatedSlots);
+        Assert.Equal(45, session.Slots(book).Count);
     }
 
     [Fact]

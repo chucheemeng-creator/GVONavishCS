@@ -13,7 +13,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using GVODiscoverySync.Ocr;
+using GVODiscoverySync.Recognition;
 using GVOWarehouse.Imaging;
 using GVOWarehouse.Recognition;
 
@@ -78,7 +80,7 @@ public static class InventoryLayout
     public const int PanelIconX = 332, PanelIconY = -32;
     public const int NameX = 384, NameY = -28, NameMaxCells = 12;
     public const int CategoryX = 402, CategoryY = -8, CategoryMaxCells = 11;
-    public const int CapacityX = 250, CapacityY = 279, CapacityMaxCells = 3;
+    public const int CapacityX = 250, CapacityY = 280, CapacityMaxCells = 3;
     public const int ScrollX = 290, TrackTop = 8, TrackBottom = 264;
 
     public const int TrackLength = TrackBottom - TrackTop + 1;
@@ -183,6 +185,34 @@ public sealed class InventoryReader(CountReader counts)
 
     // 左下角「44/50」的字
     public static bool LabelInk(PixelImage image, int x, int y) => image.Min(x, y) >= 200;
+
+    /// <summary>
+    /// 用遊戲字庫讀左下角的「44/50」；讀不出來時回傳 null（由介面用文字辨識讀）。
+    /// 都是半形字，起點不在一格的開頭（實測從第 4 個點開始），所以從第一個有筆畫的字開始一點一點試。
+    /// </summary>
+    public static string? ReadCapacity(TextCells? cells, GameFont? font)
+    {
+        if (cells is null || font is null)
+        {
+            return null;
+        }
+        for (int start = 0; start < cells.Width; start++)
+        {
+            if (LineDecoder.DecodeHalfRun(cells, font, start) is string text)
+            {
+                return Regex.IsMatch(text, @"^\d{1,3}/\d{1,3}$") ? text : null;
+            }
+            // 這一直行有筆畫：再往右試會漏掉第一個數字（「39/50」讀成「9/50」）
+            for (int y = 0; y < cells.Height; y++)
+            {
+                if (cells.Ink[y * cells.Width + start])
+                {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
 
     /// <summary>讀持有物品視窗；畫面上沒有持有物品視窗時回傳 null。</summary>
     public InventoryView? Read(PixelImage image)
