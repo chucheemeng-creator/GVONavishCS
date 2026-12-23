@@ -155,6 +155,38 @@ public class StorageTests
         Assert.Equal(length, tip.Name.Cells.Count);
     }
 
+    // 程式自己截的畫面上沒有滑鼠游標：把兩張截圖裡停著的那一格互相換成沒有游標的
+    private static PixelImage WithoutCursor(int slot)
+    {
+        PixelImage image = ScreenTests.Screen($"storage-tip-{slot}.png"), other = ScreenTests.Screen($"storage-tip-{7 - slot}.png");
+        (int ox, int oy) = StorageReader.Locate(image)!.Value;
+        int left = ox + (slot - 1) * InventoryLayout.SlotPitch;
+        for (int y = oy; y < oy + InventoryLayout.SlotSize + 6; y++)
+        {
+            Array.Copy(other.Data, y * other.Stride + left * 4, image.Data, y * image.Stride + left * 4, (InventoryLayout.SlotSize + 8) * 4);
+        }
+        return image;
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    public void 截圖上沒有游標_用滑鼠的位置知道停在哪一格(int slot)
+    {
+        PixelImage image = WithoutCursor(slot);
+        (int ox, int oy) = StorageReader.Locate(image)!.Value;
+        StorageReader reader = new(new CountReader());
+        (int X, int Y) At(int column) => (ox + column * InventoryLayout.SlotPitch + 34, oy + 34);
+
+        // 只看名稱框分不出是哪一格（兩格的圖示又一樣）
+        Assert.True(reader.Read(image)!.Tooltip!.Columns.Count > 1);
+        // 截圖前後滑鼠都在這一格
+        Assert.Equal([slot - 1], reader.Read(image, [At(slot - 1), At(slot - 1)])!.Tooltip!.Columns);
+        // 滑鼠正在移動、或不在格子裡：不猜
+        Assert.True(reader.Read(image, [At(2), At(3)])!.Tooltip!.Columns.Count > 1);
+        Assert.True(reader.Read(image, [(5, 5), (5, 5)])!.Tooltip!.Columns.Count > 1);
+    }
+
     [Fact]
     public void 圖示對到的名稱裡沒有名稱框寫的_還是以名稱框為準_移開後也留著()
     {

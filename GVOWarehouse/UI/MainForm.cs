@@ -53,6 +53,7 @@ public sealed class MainForm : Form
 
     private readonly GlyphStore _glyphs;
     private readonly TextResolver _texts;
+    private Point? _lastPointer; // 上一次讀畫面時滑鼠在遊戲畫面上的位置
     private readonly CountReader _counts;
     private readonly InventoryReader _reader;
     private readonly StorageReader _storageReader;
@@ -481,6 +482,7 @@ public sealed class MainForm : Form
             return;
         }
         PixelImage image;
+        Point? pointerBefore = _window.GetPointerInClient();
         using (Bitmap? client = _window.CaptureClient())
         {
             if (client is null)
@@ -490,11 +492,17 @@ public sealed class MainForm : Form
             }
             image = ToPixelImage(client);
         }
+        // 截到的畫面上沒有滑鼠游標，要問位置：上一次、這次截圖前後都停在同一格才用（見 StorageReader.Read）
+        Point? pointerAfter = _window.GetPointerInClient();
+        (int X, int Y)[] pointers = _lastPointer is Point last && pointerBefore is Point before && pointerAfter is Point after
+            ? [(last.X, last.Y), (before.X, before.Y), (after.X, after.Y)]
+            : [];
+        _lastPointer = pointerAfter;
 
         InventoryView? view = _reader.Read(image);
         if (view is null)
         {
-            if (_storageReader.Read(image) is StorageView storage)
+            if (_storageReader.Read(image, pointers) is StorageView storage)
             {
                 ReadStorage(image, hwnd, storage);
                 return;

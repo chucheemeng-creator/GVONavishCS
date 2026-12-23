@@ -190,8 +190,12 @@ public sealed class StorageReader(CountReader counts)
         return n;
     }
 
-    /// <summary>讀收藏視窗；畫面上沒有收藏視窗時回傳 null。</summary>
-    public StorageView? Read(PixelImage image)
+    /// <summary>
+    /// 讀收藏視窗；畫面上沒有收藏視窗時回傳 null。
+    /// pointers 是滑鼠在遊戲畫面上的位置（上一次截圖、這次截圖前後問 Windows 的）：程式自己截的畫面上沒有滑鼠游標，
+    /// 名稱框被往左推、只看框分不出是哪一欄時，要靠這個。全部都在同一格裡才算（滑鼠正在移動時，名稱框可能還是上一格的）。
+    /// </summary>
+    public StorageView? Read(PixelImage image, IReadOnlyList<(int X, int Y)>? pointers = null)
     {
         if (Locate(image) is not (int ox, int oy))
         {
@@ -203,7 +207,7 @@ public sealed class StorageReader(CountReader counts)
             Origin = (ox, oy),
             Bag = ReadPane(image, ox, oy, popup),
             Folder = ReadPane(image, ox, oy + StorageLayout.FolderOffsetY, popup),
-            Tooltip = popup is null ? null : ReadTooltip(image, ox, oy, popup.Value),
+            Tooltip = popup is null ? null : ReadTooltip(image, ox, oy, popup.Value, pointers ?? []),
         };
     }
 
@@ -214,7 +218,8 @@ public sealed class StorageReader(CountReader counts)
     private const int TooltipNameX = 29, TooltipNameY = 6, TooltipNameMaxCells = 20;
 
     // 名稱框在被停著的那一格的正下方：左邊和格子的左邊差不多、上邊比格子的下邊低幾個點
-    private static StorageTooltip? ReadTooltip(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom) popup)
+    private static StorageTooltip? ReadTooltip(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom) popup,
+        IReadOnlyList<(int X, int Y)> pointers)
     {
         for (int pane = 0; pane < 2; pane++)
         {
@@ -239,7 +244,7 @@ public sealed class StorageReader(CountReader counts)
                     }
                     if (columns.Count > 1)
                     {
-                        columns = NarrowByCursor(image, ox, fy, columns);
+                        columns = NarrowByPointer(ox, fy, columns, pointers) ?? NarrowByCursor(image, ox, fy, columns);
                     }
                     if (columns.Count > 0
                         && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, Math.Clamp((popup.Right - popup.Left - TooltipNameX - 4) / Glyph.Width, 1, TooltipNameMaxCells), InventoryReader.PanelInk) is TextCells name)
@@ -251,7 +256,25 @@ public sealed class StorageReader(CountReader counts)
         return null;
     }
 
-    // 滑鼠游標（黃色的箭頭）畫在畫面上：箭頭的尖端在停著的那一格裡面。
+    // 滑鼠的位置都在同一格裡時，就是那一格；不知道位置、或不在這一列的格子裡時回傳 null
+    private static List<int>? NarrowByPointer(int ox, int fy, List<int> columns, IReadOnlyList<(int X, int Y)> pointers)
+    {
+        if (pointers.Count == 0)
+        {
+            return null;
+        }
+        foreach (int column in columns)
+        {
+            int fx = ox + column * InventoryLayout.SlotPitch;
+            if (pointers.All(p => p.X >= fx && p.X < fx + InventoryLayout.SlotSize && p.Y >= fy && p.Y < fy + InventoryLayout.SlotSize))
+            {
+                return [column];
+            }
+        }
+        return null;
+    }
+
+    // 別的程式截的圖上才看得到（程式自己截的沒有游標）：滑鼠游標（黃色的箭頭）畫在畫面上：箭頭的尖端在停著的那一格裡面。
     // 只有一格有明顯比較多的黃色點，就是那一格；看不出來時維持原來的幾格
     private const int CursorMinPixels = 12;
 
