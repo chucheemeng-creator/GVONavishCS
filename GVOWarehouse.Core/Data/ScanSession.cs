@@ -51,9 +51,6 @@ public sealed partial class ScanSession(string character, string place = "")
         public IconEntry? Entry { get; set; }
         public int EntryVersion { get; set; } = -1;
 
-        /// <summary>記下來的時候還看不出真正的列數，格子的編號可能差一列。</summary>
-        public bool UnsureIndex { get; set; }
-
         /// <summary>在最上面看到的：不管總共幾列，格子的編號都不會錯。</summary>
         public bool SeenAtTop { get; set; }
     }
@@ -143,8 +140,8 @@ public sealed partial class ScanSession(string character, string place = "")
             return;
         }
 
-        int totalRows = ActualRows(view);
-        if (view.Thumb is null && _scrollRows > InventoryLayout.VisibleRows)
+        int totalRows = StableTotalRows(view.Thumb);
+        if (view.Thumb is null && totalRows > InventoryLayout.VisibleRows)
         {
             return; // 本來有拉桿，這次沒看到（還不確定物品真的只剩一頁）：不知道捲到第幾列，先不用
         }
@@ -167,7 +164,6 @@ public sealed partial class ScanSession(string character, string place = "")
             }
             state.Count = slot.Count;
             state.SeenAtTop |= FirstVisibleRow == 0 && view.Thumb is (<= 1, _);
-            state.UnsureIndex = _lastRowFull is null && FirstVisibleRow > 0;
             if (slot.Selected)
             {
                 SelectedIndex = index;
@@ -303,71 +299,7 @@ public sealed partial class ScanSession(string character, string place = "")
         }
     }
 
-    // 捲軸算的列數（InventoryLayout.TotalRows）；最後一列是滿的時，真正的列數（TotalRows）比它少 1
-    private int _scrollRows;
-
-    // 最後一列是不是滿的（還看不出來時是 null），和看出來時的物品數
-    private bool? _lastRowFull;
-    private int? _lastRowItemCount;
-    private int _notFullVotes;
-
-    /// <summary>
-    /// 真正的總列數。捲軸的列數是「格數 ÷ 5 ＋ 1」：最後一列是滿的時多算一列，全部的格子會往後移 5 格。
-    /// 捲到最下面時看最後一列有沒有滿就知道；還沒捲到最下面時，看拉桿的位置和哪一種列數對得上。
-    /// </summary>
-    private int ActualRows(InventoryView view)
-    {
-        int scrollRows = StableScrollRows(view.Thumb);
-        if (view.Thumb is null && scrollRows > InventoryLayout.VisibleRows)
-        {
-            return TotalRows;
-        }
-        if (view.Thumb is not (int, int) thumb || scrollRows <= InventoryLayout.VisibleRows)
-        {
-            _scrollRows = scrollRows;
-            _lastRowFull = false;
-            return scrollRows; // 只有一頁
-        }
-        if (scrollRows != _scrollRows || ItemCount != _lastRowItemCount)
-        {
-            _lastRowFull = null; // 物品變多或變少了：重新看
-            _notFullVotes = 0;
-        }
-        _scrollRows = scrollRows;
-        _lastRowItemCount = ItemCount;
-
-        if (InventoryLayout.AtBottom(thumb))
-        {
-            if (view.Slots.Any(s => s.Row == InventoryLayout.VisibleRows - 1 && s.Column == InventoryLayout.Columns - 1))
-            {
-                _lastRowFull = true;
-                _notFullVotes = 0;
-            }
-            else if (!view.HasPopup && (_lastRowFull is null || ++_notFullVotes >= 2))
-            {
-                _lastRowFull = false; // 說明框可能蓋住最後一格：有說明框時不算；已經看出是滿的時，要連續兩次才改
-                _notFullVotes = 0;
-            }
-        }
-        else
-        {
-            _lastRowFull ??= InventoryLayout.LastRowFullFromPosition(thumb, scrollRows);
-        }
-
-        if (_lastRowFull != true)
-        {
-            return scrollRows;
-        }
-        // 最後一列是滿的：後面不會再有格子；看不出列數時記的格子編號可能差一列，要重新看
-        int rows = scrollRows - 1;
-        foreach (int wrong in _slots.Where(p => p.Value.UnsureIndex || p.Key >= rows * InventoryLayout.Columns).Select(p => p.Key).ToList())
-        {
-            _slots.Remove(wrong);
-        }
-        return rows;
-    }
-
-    // 捲軸算的列數不能因為拉桿偶爾量錯就跳來跳去（差一列，所有格子的編號都會移 5 格）：
+    // 總列數不能因為拉桿偶爾量錯就跳來跳去（差一列，所有格子的編號都會移 5 格）：
     //  - 新的估計要連續三次一樣才換掉現在的；拉桿在哪裡都一樣（最上面、最下面量的長度也準，實測）
     //  - 現在的列數放不下左下角的物品數，一定是錯的：馬上換
     //  - 現在的列數只量到一兩次就被換掉，是當時量錯了（例如視窗正在打開）：照它編的格子要重新看；
@@ -377,10 +309,10 @@ public sealed partial class ScanSession(string character, string place = "")
     private int _pendingRows, _pendingVotes;
     private bool _noThumb;
 
-    private int StableScrollRows((int Top, int Length)? thumb)
+    private int StableTotalRows((int Top, int Length)? thumb)
     {
         int estimate = InventoryLayout.TotalRows(thumb, ItemCount, Capacity);
-        if (_scrollRows == 0 || estimate == _scrollRows)
+        if (TotalRows == 0 || estimate == TotalRows)
         {
             _rowsViews++;
             _pendingVotes = 0;
@@ -389,10 +321,10 @@ public sealed partial class ScanSession(string character, string place = "")
         }
         _pendingVotes = estimate == _pendingRows ? _pendingVotes + 1 : 1;
         _pendingRows = estimate;
-        bool tooFew = ItemCount is int n && thumb is not null && _scrollRows < n / InventoryLayout.Columns + 1;
+        bool tooFew = ItemCount is int n && thumb is not null && TotalRows * InventoryLayout.Columns < n;
         if (_pendingVotes < RowsConfirmViews && !tooFew && !_noThumb)
         {
-            return _scrollRows;
+            return TotalRows;
         }
         if (_rowsViews < RowsConfirmViews)
         {
@@ -412,7 +344,7 @@ public sealed partial class ScanSession(string character, string place = "")
     }
 
     /// <summary>
-    /// 總共大概有幾格（最少、最多）：捲軸的列數是「格數 ÷ 5 ＋ 1」，最後一列還不知道滿不滿時，最少是前面幾列都滿。
+    /// 總共大概有幾格（最少、最多）：用拉桿算出總列數，最後一列有 1～5 格。
     /// 最後一列看過了就是確定的數字。還不知道時是 null。
     /// </summary>
     public (int Min, int Max)? EstimatedSlots
@@ -428,13 +360,8 @@ public sealed partial class ScanSession(string character, string place = "")
                 int exact = Math.Max(ItemCount ?? 0, _slots.Keys.Max() + 1);
                 return (exact, exact);
             }
-            int min = _scrollRows > InventoryLayout.VisibleRows && _lastRowFull != false
-                ? (_scrollRows - 1) * InventoryLayout.Columns
-                : (TotalRows - 1) * InventoryLayout.Columns + 1;
-            min = Math.Max(ItemCount ?? 0, min);
-            // 捲軸的列數是「格數 ÷ 5 ＋ 1」：最多是最後一列差一格就滿
-            int max = _scrollRows > InventoryLayout.VisibleRows ? _scrollRows * InventoryLayout.Columns - 1 : TotalRows * InventoryLayout.Columns;
-            return (min, Math.Max(min, max));
+            int min = Math.Max(ItemCount ?? 0, (TotalRows - 1) * InventoryLayout.Columns + 1);
+            return (min, Math.Max(min, TotalRows * InventoryLayout.Columns));
         }
     }
 

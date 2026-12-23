@@ -88,61 +88,35 @@ public static class InventoryLayout
     // 拉桿長度 ＝ 軌道長度 × ThumbRowsScale ÷ (總列數 ＋ ThumbRowsOffset)。
     // 用實測的長度（6 列 → 213～214 個點、10 列 → 134～135 個點）算出來，11 列（123～124 個點）也對得上：
     // 看得到的 5 列在捲軸算起來大約是 5.7 列高（上下有邊），總高度也多 0.84 列。
-    // 這裡的列數是捲軸算的列數，最後一列是滿的時比真正的列數多 1（見 TotalRows）。
+    // 最後一列有幾格不影響長度（49 格和 50 格都是 134 個點）。
     public const double ThumbRowsScale = 5.7;
     public const double ThumbRowsOffset = 0.84;
 
     /// <summary>
-    /// 捲軸算起來有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
-    /// 遊戲的捲軸是用「格數 ÷ 5（捨去）＋ 1」算的（實測 26 格 → 6、45 格 → 10、49 格 → 10、54 格 → 11）：
-    /// 格數剛好是 5 的倍數時（最後一列是滿的），會比真正的列數多 1。真正的列數由 ScanSession 看畫面決定。
-    /// 有些物品不算在物品數裡（船隻所有權證），所以不能只用「44/50」的 44 算；
+    /// 總共有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
+    /// 有些物品不算在物品數裡（船隻所有權證，還有別的），所以不能只用「44/50」的 44 算；
     /// 物品數只用來當下限（至少要放得下這麼多物品）。
-    /// 上限是格數（capacity）加上 ExtraSlots 個船隻所有權證，擋掉估計過頭。
+    /// 上限是格數（capacity）加上 ExtraSlots，擋掉估計過頭。
     /// 沒有拉桿（只有一頁）時最多 5 列。
     /// </summary>
     public static int TotalRows((int Top, int Length)? thumb, int? itemCount, int? capacity = null)
     {
-        int items = Math.Max(itemCount ?? 0, 0);
+        int fromCount = (Math.Max(itemCount ?? 0, 0) + Columns - 1) / Columns;
         if (thumb is not (int _, int length) || length >= TrackLength - 2)
         {
-            return Math.Clamp((items + Columns - 1) / Columns, 1, VisibleRows);
+            return Math.Clamp(fromCount, 1, VisibleRows);
         }
-        int minRows = Math.Max(items / Columns + 1, VisibleRows + 1);
-        int maxRows = ((capacity ?? DefaultCapacity) + ExtraSlots) / Columns + 1;
-        return Math.Max(Math.Min(RawRows(length), maxRows), minRows);
-    }
-
-    /// <summary>拉桿在最下面。</summary>
-    public static bool AtBottom((int Top, int Length) thumb) => thumb.Top + thumb.Length >= TrackLength - 1;
-
-    /// <summary>
-    /// 捲到中間時，從拉桿的位置看最後一列是不是滿的（真正的列數比捲軸算的 scrollRows 少 1）：
-    /// 一次捲一列，拉桿一次移「可以移動的長度 ÷ 可以捲的列數」，看位置和哪一種列數對得上。
-    /// 在最上面、最下面兩種都對得上，用拖的停在列和列中間時兩種都對不上：回傳 null（看不出來）。
-    /// </summary>
-    public static bool? LastRowFullFromPosition((int Top, int Length) thumb, int scrollRows)
-    {
-        // 拉桿長度會多量或少量幾個點，這裡用列數算出來的長度
-        double travel = TrackLength - ThumbRowsScale * TrackLength / (scrollRows + ThumbRowsOffset);
-        double Error(int maxFirst)
-        {
-            if (maxFirst <= 0)
-            {
-                return thumb.Top;
-            }
-            double step = travel / maxFirst;
-            return Math.Abs(thumb.Top - Math.Round(thumb.Top / step) * step);
-        }
-        double normal = Error(scrollRows - VisibleRows), full = Error(scrollRows - 1 - VisibleRows);
-        return Math.Min(normal, full) > 1.5 || Math.Abs(normal - full) < 1.5 ? null : full < normal;
+        int maxRows = ((capacity ?? DefaultCapacity) + ExtraSlots + Columns - 1) / Columns;
+        return Math.Max(Math.Min(RawRows(length), maxRows), Math.Max(fromCount, VisibleRows + 1));
     }
 
     /// <summary>遊戲一般的物品格數（實測）。</summary>
     public const int DefaultCapacity = 50;
 
-    /// <summary>不算在物品數裡的物品（船隻所有權證）最多有幾個（實測看過 6 個）。</summary>
-    public const int ExtraSlots = 6;
+    /// <summary>
+    /// 不算在物品數裡的物品最多有幾個（實測看過 11 個：遊戲寫 39/50，實際有 50 格，其中 6 個是船隻所有權證）。
+    /// </summary>
+    public const int ExtraSlots = 11;
 
     // 只用拉桿長度算的列數（四捨五入）
     private static int RawRows(int length)
@@ -155,7 +129,7 @@ public static class InventoryLayout
     public static bool TotalRowsReliable((int Top, int Length)? thumb, int? itemCount)
         => thumb is not (int _, int length) || itemCount is not null || RawRows(length) <= 12;
 
-    /// <summary>第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算，totalRows 是真正的總列數（ScanSession.TotalRows）。</summary>
+    /// <summary>第一個看得到的是第幾列（0 起算）：用捲軸拉桿的位置算，totalRows 是總列數（TotalRows）。</summary>
     public static int FirstVisibleRow((int Top, int Length)? thumb, int totalRows)
     {
         if (thumb is not (int top, int length) || length >= TrackLength - 2)
