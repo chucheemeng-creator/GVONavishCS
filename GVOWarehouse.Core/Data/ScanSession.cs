@@ -53,6 +53,9 @@ public sealed partial class ScanSession(string character, string place = "")
 
         /// <summary>記下來的時候還看不出真正的列數，格子的編號可能差一列。</summary>
         public bool UnsureIndex { get; set; }
+
+        /// <summary>在最上面看到的：不管總共幾列，格子的編號都不會錯。</summary>
+        public bool SeenAtTop { get; set; }
     }
 
     private readonly Dictionary<int, SlotState> _slots = [];
@@ -159,6 +162,7 @@ public sealed partial class ScanSession(string character, string place = "")
                 _slots[index] = state;
             }
             state.Count = slot.Count;
+            state.SeenAtTop |= FirstVisibleRow == 0 && view.Thumb is (<= 1, _);
             state.UnsureIndex = _lastRowFull is null && FirstVisibleRow > 0;
             if (slot.Selected)
             {
@@ -286,6 +290,15 @@ public sealed partial class ScanSession(string character, string place = "")
         }
     }
 
+    // 之前的列數量錯了：除了在最上面看到的，格子的編號都不對，要重新看
+    private void ForgetWrongIndexes()
+    {
+        foreach (int wrong in _slots.Where(p => !p.Value.SeenAtTop).Select(p => p.Key).ToList())
+        {
+            _slots.Remove(wrong);
+        }
+    }
+
     // 捲軸算的列數（InventoryLayout.TotalRows）；最後一列是滿的時，真正的列數（TotalRows）比它少 1
     private int _scrollRows;
 
@@ -347,7 +360,9 @@ public sealed partial class ScanSession(string character, string place = "")
     }
 
     // 捲軸算的列數不能因為拉桿多量或少量一兩個點就跳來跳去（差一列，所有格子的編號都會移 5 格）：
-    //  - 拉桿在最上面或最下面時，長度會和上下的箭頭鈕黏在一起，量不準：已經有估計時不採用
+    //  - 拉桿在最上面或最下面時，長度可能和上下的箭頭鈕黏在一起：已經有在中間量的估計時不採用
+    //  - 只在最上面或最下面量過時，連續三次量到一樣的別的列數，就是第一次量錯了，換掉
+    //  - 一定放得下左下角的物品數
     //  - 新的估計要連續兩次一樣才換掉現在的
     //  - 看到過的格子編號算出來的列數，是下限
     private int _pendingRows, _pendingVotes;
@@ -356,21 +371,41 @@ public sealed partial class ScanSession(string character, string place = "")
     private int StableScrollRows((int Top, int Length)? thumb)
     {
         int estimate = InventoryLayout.TotalRows(thumb, ItemCount, Capacity);
+        int minRows = ItemCount is int n && thumb is not null ? n / InventoryLayout.Columns + 1 : 0;
         int seen = _slots.Count == 0 ? 0 : _slots.Keys.Max() / InventoryLayout.Columns + 1;
         bool atEnd = thumb is (int top, int length)
             && (top <= 1 || top + length >= InventoryLayout.TrackLength - 1);
         int result;
         if (thumb is null)
         {
-            _rowsFromEnd = false;
+            _rowsFromEnd = true; // 可能只是這一次沒看到拉桿：之後看到拉桿時重新估
             _pendingVotes = 0;
             return estimate; // 沒有拉桿了（物品只剩一頁）
         }
         if (_scrollRows == 0 || (_rowsFromEnd && !atEnd))
         {
-            result = estimate; // 第一次估計，或之前是在拉桿的最上下面估的：這次比較準，直接採用
+            // 第一次估計，或之前是在拉桿的最上下面估的：這次比較準，直接採用
+            bool corrected = _scrollRows != 0 && estimate != _scrollRows;
             _rowsFromEnd = atEnd;
             _pendingVotes = 0;
+            if (corrected)
+            {
+                ForgetWrongIndexes();
+                return estimate;
+            }
+            result = estimate;
+        }
+        else if (atEnd && _rowsFromEnd && estimate != _scrollRows)
+        {
+            _pendingVotes = estimate == _pendingRows ? _pendingVotes + 1 : 1;
+            _pendingRows = estimate;
+            if (_pendingVotes >= 3 || _scrollRows < minRows)
+            {
+                _pendingVotes = 0;
+                ForgetWrongIndexes();
+                return estimate;
+            }
+            result = _scrollRows;
         }
         else if (atEnd || estimate == _scrollRows)
         {

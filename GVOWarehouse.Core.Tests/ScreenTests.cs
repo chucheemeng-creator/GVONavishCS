@@ -279,6 +279,30 @@ public class ScreenTests
         => Assert.Equal(expected, InventoryLayout.LastRowFullFromPosition((top, length), scrollRows));
 
     [Fact]
+    public void 右上角有不可交易標記的物品_認得出來()
+    {
+        // no-trade-badge.png：選取「名匠的秘傳」（40 個，白色的書），右上角有「不可交易」標記，說明欄的大圖示沒有
+        InventoryView view = Read("no-trade-badge.png");
+        Assert.Equal([(0, 2), (1, 3), (2, 2), (2, 3), (2, 4)], view.Slots.Where(s => s.Icon.HasBadge).Select(s => (s.Row, s.Column)));
+        Assert.Equal([(2, 2)], view.Slots.Where(s => s.Icon.CompareWithOverlays(view.PanelIcon!) >= 0).Select(s => (s.Row, s.Column)));
+        // 白色的書頁跑進「4」旁邊空的地方，數量也讀得出來
+        Assert.Equal(40, view.Slots.Single(s => s.Selected).Count.Value);
+        Assert.Equal(40, Read("full-last-row-bottom.png").Slots.Single(s => s.Row == 2 && s.Column == 2).Count.Value);
+    }
+
+    [Fact]
+    public void 滑鼠游標停在捲軸的軌道上_拉桿的長度不變()
+    {
+        PixelImage image = Screen("full-last-row-bottom.png");
+        for (int y = 160; y < 180; y++)
+        {
+            int o = y * image.Stride + (100 + InventoryLayout.ScrollX) * 4;
+            (image.Data[o], image.Data[o + 1], image.Data[o + 2]) = (0, 216, 242); // 黃色
+        }
+        Assert.Equal((122, 134), new InventoryReader(new CountReader()).Read(image)!.Thumb);
+    }
+
+    [Fact]
     public void 數字4_斜線橫線的數字內建就讀得出來()
     {
         // bag49-bottom.png：第 1 列第 2 格是 4 個、第 4 列第 2 格也是 4 個；「4」有幾直行只有一、兩個點

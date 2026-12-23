@@ -362,6 +362,44 @@ public class SessionTests
     }
 
     [Fact]
+    public void 右上角有不可交易標記的物品_點一下就知道名稱()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        ItemName secret = new("名匠的秘傳", "消耗物品");
+        session.Apply(Read("no-trade-badge.png"), "39/50", secret, book);
+        SlotInfo slot = session.Slots(book)[32];
+        Assert.Equal(32, session.SelectedIndex);
+        Assert.Equal(secret, slot.Name);
+        Assert.Equal(40, slot.Count);
+        Assert.Equal(SlotStatus.Done, slot.Status);
+    }
+
+    [Theory]
+    [InlineData(57, 199, null)]   // 拉桿量得太長：算成 7 列（30 格）
+    [InlineData(57, 199, "39/50")]
+    [InlineData(146, 110, null)]  // 量得太短
+    [InlineData(-1, 0, null)]     // 沒看到拉桿
+    public void 打開時就在最下面_第一次量錯拉桿_後來會更正(int top, int length, string? capacity)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        InventoryView v = Scrolled(122);
+        InventoryView wrong = new() { Origin = v.Origin, Slots = v.Slots, Thumb = top < 0 ? null : (top, length) };
+        session.Apply(wrong, null, null, book);
+        for (int i = 0; i < 3; i++)
+        {
+            session.Apply(v, capacity, null, book);
+        }
+        Assert.Equal(9, session.TotalRows);
+        var slots = session.Slots(book);
+        Assert.Equal(45, slots.Count);
+        // 沒有從最上面捲下來：前面 20 格還沒看過
+        Assert.All(slots.Take(20), s => Assert.Equal(SlotStatus.NotSeen, s.Status));
+        Assert.DoesNotContain(slots.Skip(20), s => s.Status == SlotStatus.NotSeen);
+    }
+
+    [Fact]
     public void 拖到中間看不出列數時記的格子_知道最後一列是滿的之後重新看()
     {
         IconBook book = new();

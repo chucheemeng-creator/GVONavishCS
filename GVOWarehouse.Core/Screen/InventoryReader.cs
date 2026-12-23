@@ -487,7 +487,7 @@ public sealed class InventoryReader(CountReader counts)
         return null;
     }
 
-    // 捲軸拉桿：軌道那一直行，很亮的一段
+    // 捲軸拉桿：軌道那一直行，很亮的一段。拉桿是偏藍的灰色；停在軌道上的滑鼠游標是黃色的，不能算進去
     private static (int Top, int Length)? ReadThumb(PixelImage image, int ox, int oy)
     {
         int x = ox + InventoryLayout.ScrollX;
@@ -499,7 +499,7 @@ public sealed class InventoryReader(CountReader counts)
             {
                 return null;
             }
-            if (image.Max(x, y) >= 150)
+            if (image.Max(x, y) >= 150 && image.B(x, y) >= image.R(x, y))
             {
                 if (first < 0)
                 {
