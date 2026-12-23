@@ -266,6 +266,29 @@ public class ScreenTests
     }
 
     [Fact]
+    public void 圖示的灰框深一點_說明欄和格子都讀得到()
+    {
+        // darker-frame.png：選取第 22 格「名匠的變更製作道具」，這個圖示的灰框是 (176,176,176)，不是 (179,179,179)
+        PixelImage image = Screen("darker-frame.png");
+        InventoryView view = new InventoryReader(new CountReader()).Read(image)!;
+        Assert.Equal(25, view.Slots.Count);
+        Assert.NotNull(view.PanelIcon);
+        Assert.NotNull(view.PanelName);
+        Assert.Equal([(4, 1)], view.Slots.Where(s => s.Icon.CompareWithOverlays(view.PanelIcon!) >= 0).Select(s => (s.Row, s.Column)));
+        // 沒選取時，格子的灰框也是這個顏色：把大圖示（連灰框）貼到第 2 格，還是看得到
+        (int ox, int oy) = view.Origin;
+        for (int y = 0; y < InventoryLayout.SlotSize; y++)
+        {
+            int from = (oy + InventoryLayout.PanelIconY + y) * image.Stride + (ox + InventoryLayout.PanelIconX) * 4;
+            int to = (oy + y) * image.Stride + (ox + InventoryLayout.SlotPitch) * 4;
+            Array.Copy(image.Data, from, image.Data, to, InventoryLayout.SlotSize * 4);
+        }
+        VisibleSlot pasted = new InventoryReader(new CountReader()).Read(image)!.Slots.Single(s => s.Row == 0 && s.Column == 1);
+        Assert.False(pasted.Selected);
+        Assert.Equal(0, pasted.Icon.CompareWithOverlays(view.PanelIcon!));
+    }
+
+    [Fact]
     public void 灰色的E_和綠色的E分得出來()
     {
         // gray-e-top.png：灰色「E」是第 2、14、15、16、17 格；第 1、3、6、11、12、13 格是綠色的

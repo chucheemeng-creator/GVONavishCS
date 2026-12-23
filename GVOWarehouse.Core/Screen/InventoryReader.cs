@@ -3,7 +3,7 @@
 //
 // 不讀取、不修改遊戲記憶體，也不對遊戲送出按鍵或滑鼠操作；只看畫面。
 //
-// 找視窗的方法：每一格物品外面都有一圈 48 × 48 的灰框，顏色是 (179,179,179)（實測；說明欄的有幾個點是 (178,178,179)），
+// 找視窗的方法：每一格物品外面都有一圈 48 × 48 的灰框，顏色是 (179,179,179)（實測；有些圖示的深一點，例如 (176,176,176)），
 // 說明欄的大圖示外面也是同樣的灰框。先找到所有灰框，再找「說明欄的灰框」和「第一格的灰框」位置剛好對得上的那一組，
 // 就知道整個視窗在哪裡（視窗被拖到別的位置也找得到）。
 // 選取中的那一格，灰框會往右下移 2 個點、外面多一圈青色的光。
@@ -354,7 +354,7 @@ public sealed class InventoryReader(CountReader counts)
         {
             for (int x = 0; x + size <= image.Width; x++)
             {
-                if (IsGray179(image, x, y) && IsFrame(image, x, y))
+                if (IsFrameGray(image, x, y) && IsFrame(image, x, y))
                 {
                     frames.Add((x, y));
                 }
@@ -372,8 +372,8 @@ public sealed class InventoryReader(CountReader counts)
             return false;
         }
         // 三個角（左上角由呼叫的人看）至少兩個是灰色：很亮的圖示（白色的書）會蓋到一個角
-        int grayCorners = (IsGray179(image, x + size - 1, y) ? 1 : 0) + (IsGray179(image, x, y + size - 1) ? 1 : 0)
-            + (IsGray179(image, x + size - 1, y + size - 1) ? 1 : 0);
+        int grayCorners = (IsFrameGray(image, x + size - 1, y) ? 1 : 0) + (IsFrameGray(image, x, y + size - 1) ? 1 : 0)
+            + (IsFrameGray(image, x + size - 1, y + size - 1) ? 1 : 0);
         if (grayCorners < 2)
         {
             return false;
@@ -381,17 +381,17 @@ public sealed class InventoryReader(CountReader counts)
         int wrong = 0;
         for (int i = 0; i < size; i++)
         {
-            if (!IsGray179(image, x + i, y)) wrong++;
-            if (!IsGray179(image, x + i, y + size - 1)) wrong++;
-            if (!IsGray179(image, x, y + i)) wrong++;
-            if (!IsGray179(image, x + size - 1, y + i)) wrong++;
+            if (!IsFrameGray(image, x + i, y)) wrong++;
+            if (!IsFrameGray(image, x + i, y + size - 1)) wrong++;
+            if (!IsFrameGray(image, x, y + i)) wrong++;
+            if (!IsFrameGray(image, x + size - 1, y + i)) wrong++;
             if (wrong > MaxFrameErrors)
             {
                 return false;
             }
         }
         // 裡面不是灰色（避免一大塊灰色的地方被當成很多個灰框）
-        return !IsGray179(image, x + size / 2, y + 1) || !IsGray179(image, x + 1, y + size / 2);
+        return !IsFrameGray(image, x + size / 2, y + 1) || !IsFrameGray(image, x + 1, y + size / 2);
     }
 
     // 選取中的那一格：框會往右下移 2 個點，而且框的顏色會閃（灰色、黃色 (242,216,0)……），
@@ -425,9 +425,12 @@ public sealed class InventoryReader(CountReader counts)
         return true;
     }
 
-    // 灰框的顏色（說明欄的灰框有的點是 (178,178,179)，容許差一點）
-    private static bool IsGray179(PixelImage image, int x, int y)
-        => Math.Abs(image.R(x, y) - FrameGray) <= 2 && Math.Abs(image.G(x, y) - FrameGray) <= 2 && Math.Abs(image.B(x, y) - FrameGray) <= 2;
+    // 灰框的顏色。灰框是畫在圖示的圖片裡的，有些圖片深一點（「名匠的變更製作道具」是 (176,176,176)，實測），
+    // 所以容許差一些，但一定要是灰色（R、G、B 幾乎一樣）
+    private const int FrameTolerance = 10;
+
+    private static bool IsFrameGray(PixelImage image, int x, int y)
+        => image.IsGray(x, y, 2) && Math.Abs(image.G(x, y) - FrameGray) <= FrameTolerance;
 
     // 說明框的上邊：兩條線（實測每個說明框都一樣）：上面一條 (59,65,93)、下面一條 (75,82,109)，
     // 至少連續 30 個點。在物品欄和它的右下方找（說明框出現在滑鼠的右下方）

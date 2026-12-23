@@ -368,6 +368,20 @@ public class SessionTests
     }
 
     [Fact]
+    public void 共用圖示的物品灰框深一點_點一下也知道是哪一個()
+    {
+        IconBook book = new();
+        InventoryView view = Read("darker-frame.png");
+        ItemName tool = new("名匠的變更製作道具", "消耗物品");
+        book.Learn(view.PanelIcon!, new ItemName("針線用具", "消耗物品"));
+        book.Learn(view.PanelIcon!, tool);
+        ScanSession session = new("朱億");
+        session.Apply(view, "41/51", tool, book);
+        SlotInfo slot = session.Slots(book)[21];
+        Assert.Equal((tool, 62, SlotStatus.Done), (slot.Name, slot.Count, slot.Status));
+    }
+
+    [Fact]
     public void 右上角有不可交易標記的物品_點一下就知道名稱()
     {
         IconBook book = new();
