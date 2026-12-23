@@ -49,7 +49,7 @@ public sealed class GameIconsTests : IDisposable
         return [.. result];
     }
 
-    // 48 × 48 BGRA，外面一圈灰框，裡面每個點的顏色由 seed 決定
+    // 48 × 48 BGRA，外面一圈灰框，裡面每個點的顏色由 seed 決定（seed 加 1000：只有右上角「不可交易」標記的地方不一樣）
     private static byte[] Image(int seed)
     {
         byte[] bgra = new byte[48 * 48 * 4];
@@ -63,6 +63,12 @@ public sealed class GameIconsTests : IDisposable
                 bgra[p + 1] = (byte)(frame ? 179 : (y * 5 + seed * 91) % 256);
                 bgra[p + 2] = (byte)(frame ? 179 : (x * y + seed * 53) % 256);
                 bgra[p + 3] = 255;
+                if (seed >= 1000)
+                {
+                    bool corner = x is >= 32 and <= 44 && y is >= 4 and <= 15;
+                    Image(seed - 1000).AsSpan(p, 4).CopyTo(bgra.AsSpan(p));
+                    bgra[p + 1] = corner ? (byte)(bgra[p + 1] ^ 0x80) : bgra[p + 1];
+                }
             }
         }
         return bgra;
@@ -241,6 +247,43 @@ public sealed class GameIconsTests : IDisposable
         Assert.NotNull(shared);
         Assert.Equal(["高級紅寶石", "高級藍寶石"], shared!.Names.ConvertAll(n => n.Name));
         Assert.Same(shared, icons.Match(Slot(4)));
+    }
+
+    // 右上角蓋上「不可交易」標記（黑底、紅色斜線）
+    private static IconImage WithBadge(IconImage icon)
+    {
+        byte[] rgb = icon.Rgb.ToArray();
+        for (int y = 1; y <= 16; y++)
+        {
+            for (int x = 30; x <= 44; x++)
+            {
+                (byte r, byte g, byte b) = x - 31 == y - 3 ? ((byte)255, (byte)72, (byte)0) : ((byte)28, (byte)34, (byte)28);
+                int p = (y * 46 + x) * 3;
+                (rgb[p], rgb[p + 1], rgb[p + 2]) = (r, g, b);
+            }
+        }
+        return new IconImage(rgb);
+    }
+
+    [Fact]
+    public void 右上角有不可交易標記也對得到()
+    {
+        GameIcons icons = Build();
+        IconImage slot = WithBadge(Slot(2));
+        Assert.True(slot.HasBadge);
+        Assert.False(Slot(2).HasBadge);
+        Assert.Equal([new ItemName("白虎頭盔", "頭部裝備物")], icons.Match(slot)!.Names);
+        Assert.Null(icons.Match(WithBadge(Slot(99))));
+    }
+
+    [Fact]
+    public void 圖示只差在被不可交易標記蓋住的地方_列出全部名稱讓使用者點()
+    {
+        Build();
+        WriteIcons("sb", [(0, 3104, 0), (1, 108300, 1)], [1, 1001]);
+        GameIcons icons = GameIcons.TryLoad(_folder, out _)!;
+        Assert.Equal(["白虎頭盔"], icons.Match(Slot(1001))!.Names.ConvertAll(n => n.Name));
+        Assert.Equal(["多彩錦緞裙裝", "白虎頭盔"], icons.Match(WithBadge(Slot(1)))!.Names.ConvertAll(n => n.Name));
     }
 
     [Fact]

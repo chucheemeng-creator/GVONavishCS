@@ -126,6 +126,19 @@ public sealed class GameWindow
     }
 
     /// <summary>
+    /// 滑鼠現在在遊戲畫面上的位置（螢幕像素，相對於遊戲畫面左上角，和 CaptureClient 截的圖一樣）；只是問 Windows，不會動到滑鼠。
+    /// 不在遊戲畫面上、找不到視窗時回傳 null。直接複製桌面的截圖裡沒有滑鼠游標，要知道滑鼠停在哪裡得用這個。
+    /// </summary>
+    public Point? GetPointerInClient()
+    {
+        if (!TryGetClientArea(out Rectangle client, out _) || !GetCursorPos(out POINT p) || !client.Contains(p.X, p.Y))
+        {
+            return null;
+        }
+        return new Point(p.X - client.X, p.Y - client.Y);
+    }
+
+    /// <summary>
     /// 從桌面畫面複製一塊到 target（大小＝target 的大小），screenX、screenY 是螢幕像素。
     /// 和原版一樣直接複製桌面，遊戲視窗必須是可見的、沒被擋住。
     /// 螢幕鎖定（Win+L）、UAC 確認視窗、顯示器休眠時，桌面無法存取，這時回傳 false，下一次再試。
@@ -299,6 +312,10 @@ public sealed class GameWindow
 
     private const uint MONITOR_DEFAULTTONEAREST = 2;
     private const int MDT_EFFECTIVE_DPI = 0;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);

@@ -22,6 +22,9 @@ public sealed class StoredItem
 
     /// <summary>佔幾格。</summary>
     public int Slots { get; set; }
+
+    /// <summary>放在哪裡：空字串是持有物品，或是「船長袋」「檔案夾」。</summary>
+    public string Place { get; set; } = "";
 }
 
 /// <summary>一個角色的持有物品。</summary>
@@ -44,7 +47,7 @@ public sealed class CharacterInventory
 }
 
 /// <summary>搜尋結果的一列。</summary>
-public sealed record SearchHit(string Character, string Name, string Category, int Count, int Slots, DateTime Updated, string Account = "");
+public sealed record SearchHit(string Character, string Name, string Category, int Count, int Slots, DateTime Updated, string Account = "", string Place = "");
 
 public sealed class WarehouseData
 {
@@ -80,9 +83,30 @@ public sealed class WarehouseData
         return inv;
     }
 
-    /// <summary>換掉（或新增）這個角色的清單。</summary>
-    public void Put(CharacterInventory inventory)
+    /// <summary>
+    /// 換掉（或新增）這個角色的清單。place 是空字串時換掉持有物品（船長袋、檔案夾的記錄留著）；
+    /// 是「船長袋」「檔案夾」時只換掉那一塊，其他的（持有物品的物品數、格數等）都不動。
+    /// </summary>
+    public void Put(CharacterInventory inventory, string place = "")
     {
+        if (Find(inventory.Character) is CharacterInventory existing)
+        {
+            List<StoredItem> kept = [.. existing.Items.Where(i => i.Place != place)];
+            if (place != "")
+            {
+                existing.Items = [.. kept, .. inventory.Items.Select(i => { i.Place = place; return i; })];
+                existing.Updated = inventory.Updated;
+                return;
+            }
+            inventory.Items = [.. inventory.Items, .. kept];
+        }
+        else if (place != "")
+        {
+            foreach (StoredItem item in inventory.Items)
+            {
+                item.Place = place;
+            }
+        }
         // 賬號是使用者自己填的，掃描的結果裡沒有：沿用原本記的
         if (inventory.Account == "" && Find(inventory.Character) is CharacterInventory old)
         {
@@ -121,9 +145,10 @@ public sealed class WarehouseData
                 if (terms.All(t => item.Name.Contains(t, StringComparison.OrdinalIgnoreCase)
                                    || item.Category.Contains(t, StringComparison.OrdinalIgnoreCase)
                                    || inv.Character.Contains(t, StringComparison.OrdinalIgnoreCase)
+                                   || item.Place.Contains(t, StringComparison.Ordinal)
                                    || accountOfInv.Contains(t, StringComparison.OrdinalIgnoreCase)))
                 {
-                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated, accountOfInv));
+                    hits.Add(new SearchHit(inv.Character, item.Name, item.Category, item.Count, item.Slots, inv.Updated, accountOfInv, item.Place));
                 }
             }
         }
@@ -146,6 +171,10 @@ public sealed class WarehouseData
         {
             c.Items ??= [];
             c.Items.RemoveAll(i => i is null || string.IsNullOrWhiteSpace(i.Name));
+            foreach (StoredItem item in c.Items)
+            {
+                item.Place ??= "";
+            }
             c.Account = (c.Account ?? "").Trim();
         }
         foreach ((string character, string account) in data.Accounts ?? [])

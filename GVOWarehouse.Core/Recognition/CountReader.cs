@@ -218,6 +218,36 @@ public sealed class CountReader
         return bits;
     }
 
+    // 去掉不是數字的點：圖示的背景很亮（白色的書）時，灰白色的背景會跑進「4」左上角這種空的地方。
+    // 數字的筆畫連在一起、裡面一定有純白的點，背景和數字之間隔著一圈深色的邊；沒有連到純白的點就是背景
+    private static int[] DropBackground(PixelImage image, int left, int top, int right, int[] bits, int width)
+    {
+        int[] kept = new int[Rows];
+        for (int y = 0; y < Rows; y++)
+        {
+            for (int i = 0; i < width; i++)
+            {
+                if ((bits[y] >> i & 1) != 0 && image.Is(left + right - i, top + Top + y, 255, 255, 255))
+                {
+                    kept[y] |= 1 << i;
+                }
+            }
+        }
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (int y = 0; y < Rows; y++)
+            {
+                int near = kept[y] | (y > 0 ? kept[y - 1] : 0) | (y < Rows - 1 ? kept[y + 1] : 0);
+                int grown = kept[y] | (bits[y] & (near | near << 1 | near >> 1));
+                changed |= grown != kept[y];
+                kept[y] = grown;
+            }
+        }
+        return kept;
+    }
+
     private DigitShape? MatchAt(PixelImage image, int left, int top, int right)
     {
         DigitShape? best = null;
@@ -228,7 +258,12 @@ public sealed class CountReader
             {
                 continue;
             }
-            int d = Distance(shape.Bits, Bits(image, left, top, right, shape.Width));
+            int[] bits = Bits(image, left, top, right, shape.Width);
+            int d = Distance(shape.Bits, bits);
+            if (d > 1)
+            {
+                d = Distance(shape.Bits, DropBackground(image, left, top, right, bits, shape.Width));
+            }
             if (d <= 1 && d < bestDistance)
             {
                 best = shape;

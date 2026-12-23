@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using GVODiscoverySync.Recognition;
 using GVOWarehouse.Recognition;
 using GVOWarehouse.Screen;
 
@@ -39,7 +40,7 @@ public enum SlotStatus
 /// <summary>介面上顯示的一格。</summary>
 public sealed record SlotInfo(int Index, ItemName? Name, int? Count, SlotStatus Status, int CandidateCount, IReadOnlyList<ItemName>? Candidates = null);
 
-public sealed partial class ScanSession(string character)
+public sealed partial class ScanSession(string character, string place = "")
 {
     private sealed class SlotState(IconImage icon)
     {
@@ -47,13 +48,28 @@ public sealed partial class ScanSession(string character)
         public CountReading Count { get; set; }
         public int? CountOverride { get; set; }
         public ItemName? Assigned { get; set; }
+
+        /// <summary>收藏視窗：記下來時滑鼠游標蓋著圖示。</summary>
+        public bool WithCursor { get; init; }
+
+        /// <summary>收藏視窗：連續幾次看到的圖示和記下的不一樣。</summary>
+        public int DifferentViews { get; set; }
+
+        /// <summary>左上角有灰色的「E」（不算在物品數裡；穿上、卸下會變，所以每次看到都更新）。</summary>
+        public bool GrayE { get; set; }
         public IconEntry? Entry { get; set; }
         public int EntryVersion { get; set; } = -1;
+
+        /// <summary>在最上面看到的：不管總共幾列，格子的編號都不會錯。</summary>
+        public bool SeenAtTop { get; set; }
     }
 
     private readonly Dictionary<int, SlotState> _slots = [];
 
     public string Character { get; } = character;
+
+    /// <summary>記錄的是哪裡的物品：空字串是持有物品，或是「船長袋」「檔案夾」（收藏視窗）。</summary>
+    public string Place { get; } = place;
 
     /// <summary>物品數、格數（左下角的「44/50」；還沒讀到時是 null）。</summary>
     public int? ItemCount { get; private set; }
@@ -134,6 +150,10 @@ public sealed partial class ScanSession(string character)
         }
 
         int totalRows = StableTotalRows(view.Thumb);
+        if (view.Thumb is null && totalRows > InventoryLayout.VisibleRows)
+        {
+            return; // 本來有拉桿，這次沒看到（還不確定物品真的只剩一頁）：不知道捲到第幾列，先不用
+        }
         if (totalRows != TotalRows)
         {
             TotalRows = totalRows;
@@ -152,6 +172,8 @@ public sealed partial class ScanSession(string character)
                 _slots[index] = state;
             }
             state.Count = slot.Count;
+            state.GrayE = slot.Icon.HasGrayE;
+            state.SeenAtTop |= FirstVisibleRow == 0 && view.Thumb is (<= 1, _);
             if (slot.Selected)
             {
                 SelectedIndex = index;
@@ -195,44 +217,158 @@ public sealed partial class ScanSession(string character)
         }
     }
 
-    // 總列數不能因為拉桿多量或少量一兩個點就跳來跳去（差一列，所有格子的編號都會移 5 格）：
-    //  - 拉桿在最上面或最下面時，長度會和上下的箭頭鈕黏在一起，量不準：已經有估計時不採用
-    //  - 新的估計要連續兩次一樣才換掉現在的
-    //  - 看到過的格子編號算出來的列數，是下限
+
+    private const int DifferentViewsToReplace = 3;
+    private readonly Dictionary<int, int> _emptyViews = [];
+
+    /// <summary>直接指定物品數、格數（「收藏數 2/ 2」讀不出來時、或測試用）。</summary>
+    public void SetCapacity(int items, int capacity)
+    {
+        ItemCount = items;
+        Capacity = capacity;
+    }
+
+    /// <summary>
+    /// 套用收藏視窗裡的一塊（船長袋或檔案夾；這個記錄的 Place 要對得上）。
+    /// 格數從「收藏數 2/ 2」讀，捲軸算出第幾列；沒有說明欄，名稱只能靠圖示、或使用者指定。
+    /// </summary>
+    public void ApplyStorage(StoragePane pane, GameFont? font, IconBook book)
+    {
+        if (StorageReader.ReadCapacity(pane, font) is (int items, int capacity) && capacity > 0 && items <= capacity)
+        {
+            ItemCount = items;
+            Capacity = capacity;
+        }
+        if (Capacity is null)
+        {
+            // 還不知道有幾格（「收藏數」被名稱框蓋住、或沒讀到）：不知道捲到第幾列，這個畫面先不記
+            WaitingForItemCount = true;
+            VisibleIndexes = [];
+            return;
+        }
+        if (pane.ThumbCovered && TotalRows > 0)
+        {
+            return; // 名稱框蓋住了捲軸，不知道捲到第幾列：這個畫面的格子先不更新（維持上次的位置）
+        }
+        int totalRows = StorageLayout.TotalRows(Capacity);
+        TotalRows = totalRows;
+        FirstVisibleRow = StorageLayout.FirstVisibleRow(pane.Thumb, totalRows);
+        SelectedIndex = null;
+        WaitingForItemCount = false;
+        List<int> visible = [];
+        foreach (VisibleSlot slot in pane.Slots)
+        {
+            int index = (FirstVisibleRow + slot.Row) * StorageLayout.Columns + slot.Column;
+            visible.Add(index);
+            _emptyViews.Remove(index);
+            if (slot.Cursor && _slots.ContainsKey(index))
+            {
+                continue; // 滑鼠游標蓋住了圖示和數量：這一格維持原來的記錄
+            }
+            if (_slots.TryGetValue(index, out SlotState? state) && !state.Icon.SameAs(slot.Icon))
+            {
+                if (state.WithCursor)
+                {
+                    // 第一次看到時游標蓋著圖示，現在才看到乾淨的：名稱（名稱框讀到的）留著
+                    _slots[index] = state = new SlotState(slot.Icon) { Assigned = state.Assigned };
+                }
+                else if (++state.DifferentViews < DifferentViewsToReplace)
+                {
+                    continue; // 可能是游標正好經過：連續幾次都不一樣才當成換了別的物品
+                }
+                else
+                {
+                    state = null;
+                }
+            }
+            if (state is null)
+            {
+                state = new SlotState(slot.Icon) { WithCursor = slot.Cursor };
+                _slots[index] = state;
+            }
+            state.DifferentViews = 0;
+            state.Count = slot.Count;
+        }
+        VisibleIndexes = visible;
+        // 看得到的兩列裡空著的格子：之前的記錄（物品拿出來了）要連續很多次都是空的才刪（滑鼠停著的說明框會蓋住格子）
+        for (int r = 0; r < StorageLayout.VisibleRows; r++)
+        {
+            for (int c = 0; c < StorageLayout.Columns; c++)
+            {
+                int index = (FirstVisibleRow + r) * StorageLayout.Columns + c;
+                if (visible.Contains(index) || !_slots.ContainsKey(index))
+                {
+                    continue;
+                }
+                int n = _emptyViews.GetValueOrDefault(index) + 1;
+                if (n >= StaleViewsToRemove)
+                {
+                    _slots.Remove(index);
+                    _emptyViews.Remove(index);
+                }
+                else
+                {
+                    _emptyViews[index] = n;
+                }
+            }
+        }
+        if (FirstVisibleRow + StorageLayout.VisibleRows >= totalRows)
+        {
+            _lastRowSeen = true;
+        }
+    }
+
+    // 之前的列數量錯了：除了在最上面看到的，格子的編號都不對，要重新看
+    private void ForgetWrongIndexes()
+    {
+        foreach (int wrong in _slots.Where(p => !p.Value.SeenAtTop).Select(p => p.Key).ToList())
+        {
+            _slots.Remove(wrong);
+        }
+    }
+
+    // 總列數不能因為拉桿偶爾量錯就跳來跳去（差一列，所有格子的編號都會移 5 格）：
+    //  - 新的估計要連續三次一樣才換掉現在的；拉桿在哪裡都一樣（最上面、最下面量的長度也準，實測）
+    //  - 現在的列數放不下左下角的物品數，一定是錯的：馬上換
+    //  - 現在的列數只量到一兩次就被換掉，是當時量錯了（例如視窗正在打開）：照它編的格子要重新看；
+    //    量到很多次才變的，是物品真的變多或變少：格子的編號還是對的，只去掉超過的
+    private const int RowsConfirmViews = 3;
+    private int _rowsViews;
     private int _pendingRows, _pendingVotes;
-    private bool _rowsFromEnd;
+    private bool _noThumb;
 
     private int StableTotalRows((int Top, int Length)? thumb)
     {
         int estimate = InventoryLayout.TotalRows(thumb, ItemCount, Capacity);
-        int seen = _slots.Count == 0 ? 0 : _slots.Keys.Max() / InventoryLayout.Columns + 1;
-        bool atEnd = thumb is (int top, int length)
-            && (top <= 1 || top + length >= InventoryLayout.TrackLength - 1);
-        int result;
-        if (thumb is null)
+        if (TotalRows == 0 || estimate == TotalRows)
         {
-            _rowsFromEnd = false;
+            _rowsViews++;
             _pendingVotes = 0;
-            return estimate; // 沒有拉桿了（物品只剩一頁）
+            _noThumb = thumb is null;
+            return estimate;
         }
-        if (TotalRows == 0 || (_rowsFromEnd && !atEnd))
+        _pendingVotes = estimate == _pendingRows ? _pendingVotes + 1 : 1;
+        _pendingRows = estimate;
+        bool tooFew = ItemCount is int n && thumb is not null && TotalRows * InventoryLayout.Columns < n;
+        if (_pendingVotes < RowsConfirmViews && !tooFew && !_noThumb)
         {
-            result = estimate; // 第一次估計，或之前是在拉桿的最上下面估的：這次比較準，直接採用
-            _rowsFromEnd = atEnd;
-            _pendingVotes = 0;
+            return TotalRows;
         }
-        else if (atEnd || estimate == TotalRows)
+        if (_rowsViews < RowsConfirmViews)
         {
-            result = TotalRows;
-            _pendingVotes = 0;
+            ForgetWrongIndexes();
         }
-        else
+        else if (thumb is not null)
         {
-            _pendingVotes = estimate == _pendingRows ? _pendingVotes + 1 : 1;
-            _pendingRows = estimate;
-            result = _pendingVotes >= 2 ? estimate : TotalRows;
+            foreach (int gone in _slots.Keys.Where(k => k >= estimate * InventoryLayout.Columns).ToList())
+            {
+                _slots.Remove(gone);
+            }
         }
-        return Math.Max(result, seen);
+        _rowsViews = 1;
+        _pendingVotes = 0;
+        _noThumb = thumb is null;
+        return estimate;
     }
 
     /// <summary>
@@ -308,6 +444,25 @@ public sealed partial class ScanSession(string character)
         return _lastRowSeen && slots.Count > 0 && slots.All(s => s.Status == SlotStatus.Done);
     }
 
+    // 不算在物品數裡的類別
+    private const string DeedCategory = "船隻所有權證";
+
+    /// <summary>
+    /// 全部讀完後核對總數：總格數應該是左下角的物品數，加上不算在裡面的（灰色「E」的、船隻所有權證；兩種都是的只算一次）。
+    /// 對不上時回傳（應該有幾格, 讀到幾格）：可能有格子漏掉、編錯。
+    /// 對得上、還沒讀完、不知道物品數、或不是持有物品時回傳 null。
+    /// </summary>
+    public (int Expected, int Actual)? CountMismatch(IconBook book)
+    {
+        if (Place != "" || ItemCount is not int items || !IsComplete(book))
+        {
+            return null;
+        }
+        IReadOnlyList<SlotInfo> slots = Slots(book);
+        int uncounted = slots.Count(s => s.Name?.Category == DeedCategory || (_slots.TryGetValue(s.Index, out SlotState? state) && state.GrayE));
+        return items + uncounted == slots.Count ? null : (items + uncounted, slots.Count);
+    }
+
     /// <summary>
     /// 使用者指定第 index 格是 name。這個圖示原本只記著一個名稱、和指定的不一樣時，
     /// 當成之前讀錯了，圖示記錄裡的名稱也一起改（同一個圖示的其他格子也跟著改）。
@@ -336,6 +491,58 @@ public sealed partial class ScanSession(string character)
     /// <summary>第 index 格的圖示在圖示記錄裡的記錄（沒看過、沒記過時是 null）。</summary>
     public IconEntry? EntryFor(int index, IconBook book)
         => _slots.TryGetValue(index, out SlotState? state) ? EntryOf(state, book) : null;
+
+    /// <summary>
+    /// 滑鼠停在收藏視窗的某一格上，跳出來的名稱框寫著 name（同一個圖示有好幾種物品時只能這樣分）。
+    /// 只知道停在 row 列的哪幾欄 columns 之一時（名稱框被往左推）：只看圖示對得上這個名稱的格子，
+    /// 還有好幾格的話，優先看還沒有名稱的；剩下一格才記，不然不記（回傳 false）。
+    /// </summary>
+    public bool AssignFromTooltip(int row, IReadOnlyList<int> columns, ItemName name, IconBook book)
+    {
+        if (columns is [int only])
+        {
+            // 確定停在這一格：名稱框寫的就是它，不用管圖示對到哪些名稱（很像的圖示可能對錯）
+            int index = (FirstVisibleRow + row) * StorageLayout.Columns + only;
+            if (!_slots.TryGetValue(index, out SlotState? state))
+            {
+                return false;
+            }
+            List<ItemName> names = EntryOf(state, book)?.Names ?? [];
+            string category = names.Select(n => n.Category).Distinct().Count() == 1 ? names[0].Category : "";
+            state.Assigned = names.Find(n => IconBook.SameName(n.Name, name.Name)) ?? (name.Category == "" ? name with { Category = category } : name);
+            return true;
+        }
+        List<int> candidates = [];
+        foreach (int column in columns)
+        {
+            int index = (FirstVisibleRow + row) * StorageLayout.Columns + column;
+            if (!_slots.TryGetValue(index, out SlotState? state))
+            {
+                continue;
+            }
+            IconEntry? entry = EntryOf(state, book);
+            if (entry is not null && entry.Names.Count > 0 && !entry.Names.Exists(n => IconBook.SameName(n.Name, name.Name)))
+            {
+                continue; // 這一格的圖示不可能是這個名稱
+            }
+            candidates.Add(index);
+        }
+        if (candidates.Count > 1)
+        {
+            List<int> unnamed = [.. candidates.Where(i => _slots[i].Assigned is null && !(EntryOf(_slots[i], book)?.Names.Count == 1))];
+            if (unnamed.Count >= 1)
+            {
+                candidates = unnamed;
+            }
+        }
+        if (candidates.Count != 1)
+        {
+            return false;
+        }
+        ItemName known = EntryOf(_slots[candidates[0]], book)?.Names.Find(n => IconBook.SameName(n.Name, name.Name)) ?? name;
+        _slots[candidates[0]].Assigned = known;
+        return true;
+    }
 
     /// <summary>使用者填了第 index 格的數量（讀不出來的時候）。</summary>
     public void SetCount(int index, int count)
@@ -366,7 +573,7 @@ public sealed partial class ScanSession(string character)
             }
             if (!byName.TryGetValue(slot.Name.Name, out StoredItem? item))
             {
-                item = new StoredItem { Name = slot.Name.Name, Category = slot.Name.Category };
+                item = new StoredItem { Name = slot.Name.Name, Category = slot.Name.Category, Place = Place };
                 byName[slot.Name.Name] = item;
                 inv.Items.Add(item);
             }

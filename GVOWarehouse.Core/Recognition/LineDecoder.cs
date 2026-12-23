@@ -112,4 +112,48 @@ public static class LineDecoder
             return new Glyph(rows);
         }
     }
+
+    /// <summary>
+    /// 從第 startX 個點開始，每 8 點讀一個半形字（空白的 8 點是空格），用來讀「收藏數 2/ 2」後面的數字（空格夾在中間，
+    /// 一般的讀法會把空白格當成全形字的一半）。有不認得的就回傳 null；前後的空格不算。
+    /// </summary>
+    public static string? DecodeHalfRun(TextCells line, GameFont font, int startX)
+    {
+        int height = TextResolver.CellHeight;
+        int width = line.Cells.Count * Glyph.Width;
+        if (line.Ink.Length < width * height || startX < 0 || startX >= width)
+        {
+            return null;
+        }
+        System.Text.StringBuilder text = new();
+        for (int x = startX; x + HalfWidth <= width; x += HalfWidth)
+        {
+            byte[] rows = new byte[height];
+            bool blank = true;
+            for (int y = 0; y < height; y++)
+            {
+                int bits = 0;
+                for (int i = 0; i < HalfWidth; i++)
+                {
+                    bits = (bits << 1) | (line.Ink[y * width + x + i] ? 1 : 0);
+                }
+                rows[y] = (byte)bits;
+                blank &= bits == 0;
+            }
+            if (blank)
+            {
+                text.Append(' ');
+            }
+            else if (font.HalfChar(rows) is char c)
+            {
+                text.Append(c);
+            }
+            else
+            {
+                return null;
+            }
+        }
+        string result = text.ToString().Trim();
+        return result == "" ? null : result;
+    }
 }

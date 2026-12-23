@@ -255,6 +255,75 @@ public class ScreenTests
     }
 
     [Fact]
+    public void 最後一列是滿的_拉桿和少一格時一樣長()
+    {
+        // full-last-row-bottom.png：遊戲寫 39/50，實際有 50 格 ＝ 10 列（最上面那一頁的第 5 列和這一頁的第 1 列是不同的物品）
+        InventoryView view = Read("full-last-row-bottom.png");
+        Assert.Equal(25, view.Slots.Count);
+        Assert.Equal(Read("inventory-bottom.png").Thumb, view.Thumb); // 49 格
+        Assert.Equal(10, InventoryLayout.TotalRows(view.Thumb, 39, 50));
+        Assert.Equal(5, InventoryLayout.FirstVisibleRow(view.Thumb, 10));
+    }
+
+    [Fact]
+    public void 圖示的灰框深一點_說明欄和格子都讀得到()
+    {
+        // darker-frame.png：選取第 22 格「名匠的變更製作道具」，這個圖示的灰框是 (176,176,176)，不是 (179,179,179)
+        PixelImage image = Screen("darker-frame.png");
+        InventoryView view = new InventoryReader(new CountReader()).Read(image)!;
+        Assert.Equal(25, view.Slots.Count);
+        Assert.NotNull(view.PanelIcon);
+        Assert.NotNull(view.PanelName);
+        Assert.Equal([(4, 1)], view.Slots.Where(s => s.Icon.CompareWithOverlays(view.PanelIcon!) >= 0).Select(s => (s.Row, s.Column)));
+        // 沒選取時，格子的灰框也是這個顏色：把大圖示（連灰框）貼到第 2 格，還是看得到
+        (int ox, int oy) = view.Origin;
+        for (int y = 0; y < InventoryLayout.SlotSize; y++)
+        {
+            int from = (oy + InventoryLayout.PanelIconY + y) * image.Stride + (ox + InventoryLayout.PanelIconX) * 4;
+            int to = (oy + y) * image.Stride + (ox + InventoryLayout.SlotPitch) * 4;
+            Array.Copy(image.Data, from, image.Data, to, InventoryLayout.SlotSize * 4);
+        }
+        VisibleSlot pasted = new InventoryReader(new CountReader()).Read(image)!.Slots.Single(s => s.Row == 0 && s.Column == 1);
+        Assert.False(pasted.Selected);
+        Assert.Equal(0, pasted.Icon.CompareWithOverlays(view.PanelIcon!));
+    }
+
+    [Fact]
+    public void 灰色的E_和綠色的E分得出來()
+    {
+        // gray-e-top.png：灰色「E」是第 2、14、15、16、17 格；第 1、3、6、11、12、13 格是綠色的
+        Assert.Equal([2, 14, 15, 16, 17], Read("gray-e-top.png").Slots.Where(s => s.Icon.HasGrayE).Select(s => s.Row * 5 + s.Column + 1));
+        foreach (string f in new[] { "inventory-top.png", "alt-bag-top.png", "alt-bag-bottom.png", "bag49-top.png", "bag49-bottom.png" })
+        {
+            Assert.DoesNotContain(Read(f).Slots, s => s.Icon.HasGrayE);
+        }
+    }
+
+    [Fact]
+    public void 右上角有不可交易標記的物品_認得出來()
+    {
+        // no-trade-badge.png：選取「名匠的秘傳」（40 個，白色的書），右上角有「不可交易」標記，說明欄的大圖示沒有
+        InventoryView view = Read("no-trade-badge.png");
+        Assert.Equal([(0, 2), (1, 3), (2, 2), (2, 3), (2, 4)], view.Slots.Where(s => s.Icon.HasBadge).Select(s => (s.Row, s.Column)));
+        Assert.Equal([(2, 2)], view.Slots.Where(s => s.Icon.CompareWithOverlays(view.PanelIcon!) >= 0).Select(s => (s.Row, s.Column)));
+        // 白色的書頁跑進「4」旁邊空的地方，數量也讀得出來
+        Assert.Equal(40, view.Slots.Single(s => s.Selected).Count.Value);
+        Assert.Equal(40, Read("full-last-row-bottom.png").Slots.Single(s => s.Row == 2 && s.Column == 2).Count.Value);
+    }
+
+    [Fact]
+    public void 滑鼠游標停在捲軸的軌道上_拉桿的長度不變()
+    {
+        PixelImage image = Screen("full-last-row-bottom.png");
+        for (int y = 160; y < 180; y++)
+        {
+            int o = y * image.Stride + (100 + InventoryLayout.ScrollX) * 4;
+            (image.Data[o], image.Data[o + 1], image.Data[o + 2]) = (0, 216, 242); // 黃色
+        }
+        Assert.Equal((122, 134), new InventoryReader(new CountReader()).Read(image)!.Thumb);
+    }
+
+    [Fact]
     public void 數字4_斜線橫線的數字內建就讀得出來()
     {
         // bag49-bottom.png：第 1 列第 2 格是 4 個、第 4 列第 2 格也是 4 個；「4」有幾直行只有一、兩個點
