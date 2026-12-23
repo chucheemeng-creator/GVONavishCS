@@ -155,22 +155,23 @@ public sealed class GameWindowCapture : IDisposable
 
     /// <summary>
     /// 從小地圖上船的三角形讀航向（0 = 正北，90 = 正東，順時針）。呼叫前先 FindGameWindow。
-    /// 顯示縮放不是 100%、被另一個遊戲視窗蓋住、截不到、或找不到三角形時回傳 false。
+    /// 顯示縮放不是 100% 或 150%、被另一個遊戲視窗蓋住、截不到、或找不到三角形時回傳 false。
     /// </summary>
     public bool TryReadShipHeading(out double degrees)
     {
         degrees = 0;
         // 現在才查視窗位置和顯示縮放（不依賴上一次截圖量到的值；視窗剛被拖到另一個螢幕時也不會用到過期的倍率）
-        if (!_window.TryGetClientArea(out Rectangle client, out double scale) || scale > 1.01)
+        if (!_window.TryGetClientArea(out Rectangle client, out double scale) || !ShipTriangleReader.IsSupportedScale(scale))
         {
-            // 放大模式的三角形位置和大小還沒有驗證過
+            // 只有 100% 和 150% 驗證過；其他倍率三角形的大小和邊緣模糊程度不同
             return false;
         }
 
-        int size = ShipTriangleReader.RegionSize;
+        // 遊戲原本的位置和大小乘上縮放倍率，換算成螢幕像素
+        int size = ShipTriangleReader.ScaledRegionSize(scale);
         // 區域的左上角距離右下角：中心的距離再加上半個區域
-        int fromRight = ShipTriangleReader.CenterFromRight + size / 2;
-        int fromBottom = ShipTriangleReader.CenterFromBottom + size / 2;
+        int fromRight = (int)Math.Round(ShipTriangleReader.CenterFromRight * scale) + size / 2;
+        int fromBottom = (int)Math.Round(ShipTriangleReader.CenterFromBottom * scale) + size / 2;
         Rectangle region = new(client.Right - fromRight, client.Bottom - fromBottom, size, size);
         // 多開時，這塊和座標那一塊不是同一個位置，要分別檢查有沒有被另一個遊戲視窗蓋住
         if (IsCoveredByAnotherGameWindow(region))
@@ -184,7 +185,7 @@ public sealed class GameWindowCapture : IDisposable
             return false;
         }
         byte[] bytes = GetPixelBytes(bmp, out int stride);
-        return ShipTriangleReader.TryRead(bytes, bmp.Width, bmp.Height, stride, out degrees);
+        return ShipTriangleReader.TryRead(bytes, bmp.Width, bmp.Height, stride, scale, out degrees);
     }
 
     /// <summary>

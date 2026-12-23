@@ -181,4 +181,71 @@ public class ShipMotionTests
         Sail(90, 1); // 下一次更新
         Assert.InRange(AngleDiff(_motion.HeadingDegrees!.Value, 90), 0.0, 2.0);
     }
+
+    /// <summary>朝 degrees 方向走 seconds 秒，每 0.5 秒讀一次座標，同時每次都「讀到」小地圖的航向 observed。回傳每一次的航向。</summary>
+    private System.Collections.Generic.List<double?> SailObserving(double degrees, double seconds, double observed, double speed = 3)
+    {
+        System.Collections.Generic.List<double?> headings = [];
+        double rad = degrees * Math.PI / 180;
+        for (int i = 0; i < seconds * 2; i++)
+        {
+            _x += speed * 0.5 * Math.Sin(rad);
+            _y -= speed * 0.5 * Math.Cos(rad);
+            _time += 500;
+            _motion.Update(new WorldPoint((int)Math.Round(_x), (int)Math.Round(_y)), _time);
+            _motion.ObserveHeading(observed, _time);
+            headings.Add(_motion.HeadingDegrees);
+        }
+        return headings;
+    }
+
+    [Fact]
+    public void 讀數剛好落在兩格中間_顯示的航向不會在兩格之間跳()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        System.Collections.Generic.HashSet<double> shown = [];
+        double[] readings = [56.9, 57.1, 56.95, 57.2, 56.8, 57.05, 57.15, 56.85, 57.0, 57.1];
+        for (int i = 0; i < readings.Length; i++)
+        {
+            _motion.ObserveHeading(readings[i], i * 500L);
+            shown.Add(_motion.HeadingDegrees!.Value);
+        }
+        Assert.Single(shown); // 一直是同一格
+    }
+
+    [Fact]
+    public void 讀數真的移到另一格_就換過去()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        _motion.ObserveHeading(56.0, 0);
+        Assert.Equal(56, _motion.HeadingDegrees!.Value);
+        for (int i = 1; i <= 6; i++) _motion.ObserveHeading(60.0, i * 500L); // 慢慢移到 60 度
+        Assert.Equal(60, _motion.HeadingDegrees!.Value);
+    }
+
+    [Fact]
+    public void 直線走很遠_讀數偏高一度_用座標推算的那一格()
+    {
+        // 船實際朝 56 度走；小地圖的讀數是 57.2（靠近兩格中間，四捨五入會變 58）
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        var headings = SailObserving(56, 40, 57.2); // 走 120 格，基準線夠長
+        Assert.Equal(56, headings[^1]!.Value);
+    }
+
+    [Fact]
+    public void 直線走的距離還不夠長_用讀到的航向()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        var headings = SailObserving(56, 5, 57.2); // 只走 15 格，座標推算還不可靠
+        Assert.Equal(58, headings[^1]!.Value);
+    }
+
+    [Fact]
+    public void 座標推算和讀到的航向差很多_是在轉彎_用讀到的()
+    {
+        _motion.Reset(new WorldPoint(5000, 3000), 0);
+        SailObserving(56, 40, 56.0); // 先直線走一段
+        _motion.ObserveHeading(100.0, _time + 500); // 突然轉到 100 度，座標推算還沒跟上
+        Assert.Equal(100, _motion.HeadingDegrees!.Value);
+    }
 }

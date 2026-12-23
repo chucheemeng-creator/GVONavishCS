@@ -19,6 +19,9 @@ public class ShipTriangleReaderTests
 {
     private static readonly string Folder = Path.Combine(AppContext.BaseDirectory, "TestData", "ShipTriangle");
 
+    // 顯示縮放 150% 的截圖（63 × 63，三角形在中間），檔名是當時的航向（座標推算的航向，本身有 ±2 度的誤差）
+    private static readonly string Folder150 = Path.Combine(AppContext.BaseDirectory, "TestData", "ShipTriangle150");
+
     private static (byte[] Bytes, int Width, int Height, int Stride) Load(string file)
     {
         using Bitmap bmp = new(file);
@@ -79,6 +82,47 @@ public class ShipTriangleReaderTests
         var (bytes, w, h, stride) = Load(Path.Combine(Folder, file));
         Assert.True(ShipTriangleReader.TryRead(bytes, w, h, stride, out double degrees));
         Assert.InRange(Math.Abs(Diff(degrees, 132.3)), 0.0, 1.0);
+    }
+
+    [Fact]
+    public void 縮放百分之一百五十的實際截圖_每一張都讀得到_誤差不超過三度半()
+    {
+        string[] files = Directory.GetFiles(Folder150, "*.png");
+        Assert.True(files.Length >= 40, "150% 的測試截圖不見了：" + Folder150);
+
+        double sum = 0;
+        foreach (string file in files)
+        {
+            var (bytes, w, h, stride) = Load(file);
+            Assert.True(ShipTriangleReader.TryRead(bytes, w, h, stride, 1.5, out double degrees), Path.GetFileName(file) + " 讀不到三角形");
+            double error = Diff(degrees, LabelOf(file));
+            Assert.True(Math.Abs(error) <= 3.5, $"{Path.GetFileName(file)}：讀到 {degrees:F1} 度，誤差 {error:F1} 度");
+            sum += error * error;
+        }
+        Assert.True(Math.Sqrt(sum / files.Length) <= 1.5, "整體誤差的均方根太大");
+    }
+
+    [Fact]
+    public void 縮放不是百分之一百或一百五十_不讀()
+    {
+        var (bytes, w, h, stride) = Load(Directory.GetFiles(Folder150, "*.png").First());
+        foreach (double scale in new[] { 0.75, 1.25, 1.75, 2.0 })
+        {
+            Assert.False(ShipTriangleReader.IsSupportedScale(scale), scale + " 不該支援");
+            Assert.False(ShipTriangleReader.TryRead(bytes, w, h, stride, scale, out _), scale + " 不該讀");
+        }
+        Assert.True(ShipTriangleReader.IsSupportedScale(1.0));
+        Assert.True(ShipTriangleReader.IsSupportedScale(1.5));
+        Assert.True(ShipTriangleReader.IsSupportedScale(1.4999)); // 縮放倍率有小數誤差也可以
+    }
+
+    [Fact]
+    public void 截圖大小隨縮放倍率放大_倍率有小數誤差時不會跳動()
+    {
+        Assert.Equal(41, ShipTriangleReader.ScaledRegionSize(1.0));
+        Assert.Equal(62, ShipTriangleReader.ScaledRegionSize(1.5));
+        Assert.Equal(62, ShipTriangleReader.ScaledRegionSize(1.4999));
+        Assert.Equal(41, ShipTriangleReader.ScaledRegionSize(1.0001));
     }
 
     [Fact]

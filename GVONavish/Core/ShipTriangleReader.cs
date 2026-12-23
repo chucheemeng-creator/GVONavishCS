@@ -21,7 +21,9 @@
 //   正確答案是座標推算的航向（本身有 ±2 度）。留一組不參與調整形狀參數、用航跡量到的 132 度的三張：
 //   粗估差 1.1 ～ 4.1 度，精修差 0.0 ～ 0.3 度。
 //
-// 只支援顯示縮放 100% 的畫面；三角形的位置和大小在其他縮放下還沒有驗證過。
+// 顯示縮放 100% 和 150% 的畫面都支援（150% 時三角形放大 1.5 倍、邊緣被 Windows 放大得比較模糊，
+// 模型的形狀和邊緣寬度要換成 150% 的）；其他縮放（例如 125%、175%）還沒有驗證過，不讀。
+// 150% 用 46 張實際截圖（8 ～ 356 度）調整，均方根：粗估 2.3 度 → 精修 0.9 度（3 份輪流驗證 1.1 度）。
 
 using System;
 using System.Collections.Generic;
@@ -30,8 +32,19 @@ namespace GVONavish.Core;
 
 public static class ShipTriangleReader
 {
-    /// <summary>截圖的邊長（遊戲原本的像素）。三角形約 8 像素大，會繞著一個點轉，留點空間給位置的誤差。</summary>
+    /// <summary>截圖的邊長（遊戲原本的像素；顯示縮放不是 100% 時，截圖要乘上縮放倍率，見 <see cref="ScaledRegionSize"/>）。三角形約 8 像素大，會繞著一個點轉，留點空間給位置的誤差。</summary>
     public const int RegionSize = 41;
+
+    /// <summary>
+    /// 這個顯示縮放倍率讀得了嗎？100% 和 150% 驗證過。其他倍率（例如 125%）三角形的大小和邊緣模糊程度還沒有驗證，不讀。
+    /// </summary>
+    public static bool IsSupportedScale(double scale) => Math.Abs(scale - 1.0) <= 0.05 || Math.Abs(scale - 1.5) <= 0.05;
+
+    /// <summary>截圖的邊長（螢幕像素）：遊戲原本的邊長乘上顯示縮放倍率。</summary>
+    public static int ScaledRegionSize(double scale) => (int)Math.Round(RegionSize * Snap(scale));
+
+    // 縮放倍率取最接近的支援值（1.0 或 1.5），避免 1.4999 這種小數造成截圖大小一直跳
+    private static double Snap(double scale) => Math.Abs(scale - 1.5) < Math.Abs(scale - 1.0) ? 1.5 : 1.0;
 
     /// <summary>三角形中心距離遊戲畫面右下角的距離（遊戲原本的像素；800 × 600 和 1280 × 720 的畫面量到的，差 1～2 像素）。</summary>
     public const int CenterFromRight = 80;
@@ -61,16 +74,18 @@ public static class ShipTriangleReader
     // 34 張實際截圖是 0.58～0.97；左右對稱的形狀是 0。
     private const double MinStrength = 0.3;
 
-    // 三角形的模型（影像座標，沿著航向算：往前為正）：尖端在 +ModelApex，底邊在 −ModelBack，底邊的一半寬 ModelHalfWidth。
-    // 一個像素被三角形蓋住的比例（0 ～ 1）× ModelGain + ModelOffset 就是這個像素的權重（邊緣的顏色和海混在一起，不是線性的）。
-    // 用 34 張實際截圖調出來，再用另外 3 張驗證過。
-    private const double ModelApex = 4.02;
-    private const double ModelBack = 2.75;
-    private const double ModelHalfWidth = 2.60;
-    private const double ModelGain = 1.16;
-    private const double ModelOffset = -0.12;
+    // 三角形的模型（單位是截圖的像素，沿著航向算：往前為正）：尖端在 +Apex，底邊在 −Back，底邊的一半寬 HalfWidth。
+    // 一個像素被三角形蓋住的比例 = 邊的距離 ÷ Soft + 0.5（限制在 0 ～ 1）；Soft 是邊緣從全無到全有要多寬（像素）。
+    // 這個比例 × Gain + Offset 就是這個像素的權重（邊緣的顏色和海混在一起，不是線性的）。
+    private readonly record struct Model(double Apex, double Back, double HalfWidth, double Soft, double Gain, double Offset);
 
-    // 精修時，只比對重心附近這個半徑內的像素（三角形約 ±5 像素）。
+    // 100%：用 34 張實際截圖調出來，再用另外 3 張驗證過。
+    private static readonly Model Model100 = new(4.02, 2.75, 2.60, 1.0, 1.16, -0.12);
+
+    // 150%：形狀是 100% 的 1.5 倍，邊緣被放大得更模糊（Soft 約 2 像素）。用 46 張實際截圖調出來。
+    private static readonly Model Model150 = new(5.97, 3.97, 3.98, 2.06, 1.143, -0.126);
+
+    // 精修時，只比對重心附近這個半徑內的像素（遊戲原本的像素；三角形約 ±5 像素），乘上縮放倍率。
     private const int RefineRadius = 8;
 
     // 精修的結果和粗估差超過這麼多度，就不信精修的（可能是形狀對不上的東西）。
@@ -81,8 +96,20 @@ public static class ShipTriangleReader
     /// degrees：0 = 正北，90 = 正東，順時針。找不到三角形時回傳 false。
     /// </summary>
     public static bool TryRead(byte[] bgra, int width, int height, int stride, out double degrees)
+        => TryRead(bgra, width, height, stride, 1.0, out degrees);
+
+    /// <summary>
+    /// 同上，scale 是遊戲畫面被 Windows 放大的倍率（截圖是放大後的像素）。只支援 100% 和 150%（<see cref="IsSupportedScale"/>），其他倍率回傳 false。
+    /// </summary>
+    public static bool TryRead(byte[] bgra, int width, int height, int stride, double scale, out double degrees)
     {
         degrees = 0;
+        if (!IsSupportedScale(scale))
+        {
+            return false;
+        }
+        scale = Snap(scale);
+        Model model = scale > 1.25 ? Model150 : Model100;
         if (bgra is null || width <= 0 || height <= 0 || stride < width * 4 || bgra.Length < (height - 1) * stride + width * 4)
         {
             return false;
@@ -101,7 +128,8 @@ public static class ShipTriangleReader
         }
 
         List<int>? best = BiggestBlob(weight, width, height, out double bestSum);
-        if (best is null || bestSum < MinWeight || bestSum > MaxWeight)
+        // 三角形的像素數隨縮放倍率的平方變多（150% 約 2.25 倍），權重加起來的範圍也跟著放大
+        if (best is null || bestSum < MinWeight * scale * scale || bestSum > MaxWeight * scale * scale)
         {
             return false;
         }
@@ -129,7 +157,7 @@ public static class ShipTriangleReader
 
         // 三角形在截圖的中央附近；離太遠的是別的東西
         double centerX = (width - 1) / 2.0, centerY = (height - 1) / 2.0;
-        if (Math.Sqrt((cx - centerX) * (cx - centerX) + (cy - centerY) * (cy - centerY)) > MaxCenterDistance)
+        if (Math.Sqrt((cx - centerX) * (cx - centerX) + (cy - centerY) * (cy - centerY)) > MaxCenterDistance * scale)
         {
             return false;
         }
@@ -142,10 +170,10 @@ public static class ShipTriangleReader
             double dy = i / width - cy;
             double r2 = dx * dx + dy * dy;
             double r4 = r2 * r2;
-            double scale = weight[i] * r4 * r4; // 距離的 8 次方
-            vx += scale * dx;
-            vy += scale * dy;
-            longest += scale * Math.Sqrt(r2);
+            double power8 = weight[i] * r4 * r4; // 權重 × 距離的 8 次方
+            vx += power8 * dx;
+            vy += power8 * dy;
+            longest += power8 * Math.Sqrt(r2);
         }
         // 左右對稱的形狀（方形、圓形）向量會互相抵消，剩下的只是浮點誤差，角度沒有意義
         if (longest <= 0 || Math.Sqrt(vx * vx + vy * vy) / longest < MinStrength)
@@ -163,7 +191,7 @@ public static class ShipTriangleReader
         double refined = double.NaN, refinedCost = double.MaxValue;
         foreach (double offset in new[] { 0.0, -4.0, 4.0 })
         {
-            double cost = Refine(weight, width, height, degrees + offset, cx, cy, out double angle);
+            double cost = Refine(weight, width, height, model, scale, degrees + offset, cx, cy, out double angle);
             if (cost < refinedCost)
             {
                 refinedCost = cost;
@@ -182,11 +210,11 @@ public static class ShipTriangleReader
     /// 做法：每次試著把角度或位置往兩邊各動一步，變好就採用；沒有變好就把步長減半，直到夠小。
     /// 回傳最後的平方和；angle 是找到的角度（度）。
     /// </summary>
-    private static double Refine(double[] weight, int width, int height, double startAngle, double startX, double startY, out double angle)
+    private static double Refine(double[] weight, int width, int height, Model model, double scale, double startAngle, double startX, double startY, out double angle)
     {
         double a = startAngle, x = startX, y = startY;
-        double best = Cost(weight, width, height, a, x, y);
-        double stepAngle = 4.0, stepPos = 0.5;
+        double best = Cost(weight, width, height, model, scale, a, x, y);
+        double stepAngle = 4.0, stepPos = 0.5 * scale;
         while (stepAngle >= 0.05)
         {
             bool improved = false;
@@ -197,7 +225,7 @@ public static class ShipTriangleReader
                 (0.0, 0.0, stepPos), (0.0, 0.0, -stepPos),
             })
             {
-                double c = Cost(weight, width, height, a + da, x + dx, y + dy);
+                double c = Cost(weight, width, height, model, scale, a + da, x + dx, y + dy);
                 if (c < best)
                 {
                     best = c;
@@ -218,15 +246,16 @@ public static class ShipTriangleReader
     }
 
     /// <summary>三角形模型放在 (px, py)、朝向 angleDegrees 時，和截圖的權重差的平方和（只看 (px, py) 附近）。</summary>
-    private static double Cost(double[] weight, int width, int height, double angleDegrees, double px, double py)
+    private static double Cost(double[] weight, int width, int height, Model m, double scale, double angleDegrees, double px, double py)
     {
         double t = angleDegrees * Math.PI / 180.0;
         double fx = Math.Sin(t), fy = -Math.Cos(t); // 往前（影像座標：X 向右、Y 向下）
         double sx = -fy, sy = fx;                   // 往右（和前進方向垂直）
-        double edge = Math.Sqrt((ModelApex + ModelBack) * (ModelApex + ModelBack) + ModelHalfWidth * ModelHalfWidth);
+        double edge = Math.Sqrt((m.Apex + m.Back) * (m.Apex + m.Back) + m.HalfWidth * m.HalfWidth);
 
-        int x0 = Math.Max(0, (int)Math.Floor(px) - RefineRadius), x1 = Math.Min(width - 1, (int)Math.Ceiling(px) + RefineRadius);
-        int y0 = Math.Max(0, (int)Math.Floor(py) - RefineRadius), y1 = Math.Min(height - 1, (int)Math.Ceiling(py) + RefineRadius);
+        int radius = (int)Math.Ceiling(RefineRadius * scale);
+        int x0 = Math.Max(0, (int)Math.Floor(px) - radius), x1 = Math.Min(width - 1, (int)Math.Ceiling(px) + radius);
+        int y0 = Math.Max(0, (int)Math.Floor(py) - radius), y1 = Math.Min(height - 1, (int)Math.Ceiling(py) + radius);
         double sum = 0;
         for (int yy = y0; yy <= y1; yy++)
         {
@@ -236,11 +265,11 @@ public static class ShipTriangleReader
                 double f = dx * fx + dy * fy; // 往前多遠
                 double s = dx * sx + dy * sy; // 往右多遠
                 // 到三個邊的距離（在裡面是正的），取最小的；一個像素被蓋住的比例約等於「邊的距離 + 0.5」
-                double back = f + ModelBack;
-                double side1 = ((ModelApex - f) * ModelHalfWidth - s * (ModelApex + ModelBack)) / edge;
-                double side2 = ((ModelApex - f) * ModelHalfWidth + s * (ModelApex + ModelBack)) / edge;
-                double cover = Math.Clamp(Math.Min(back, Math.Min(side1, side2)) + 0.5, 0, 1);
-                double predicted = Math.Clamp(ModelGain * cover + ModelOffset, 0, 1);
+                double back = f + m.Back;
+                double side1 = ((m.Apex - f) * m.HalfWidth - s * (m.Apex + m.Back)) / edge;
+                double side2 = ((m.Apex - f) * m.HalfWidth + s * (m.Apex + m.Back)) / edge;
+                double cover = Math.Clamp(Math.Min(back, Math.Min(side1, side2)) / m.Soft + 0.5, 0, 1);
+                double predicted = Math.Clamp(m.Gain * cover + m.Offset, 0, 1);
                 double diff = predicted - weight[yy * width + xx];
                 sum += diff * diff;
             }
