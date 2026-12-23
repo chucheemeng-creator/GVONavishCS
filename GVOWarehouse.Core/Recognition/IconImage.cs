@@ -140,7 +140,7 @@ public sealed class IconImage
 
     /// <summary>
     /// 連可能被數量、星星蓋到的地方也算，總共有幾個點不一樣（只跳過最外圈和「不可交易」標記）。
-    /// 有「不可交易」標記時能比的地方少，好幾個圖示都對得上時用這個挑最像的。
+    /// 好幾個圖示都對得上時用這個挑最像的。
     /// </summary>
     public int CountDifferences(IconImage clean)
     {

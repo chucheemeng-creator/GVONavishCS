@@ -49,6 +49,12 @@ public sealed partial class ScanSession(string character, string place = "")
         public int? CountOverride { get; set; }
         public ItemName? Assigned { get; set; }
 
+        /// <summary>收藏視窗：記下來時滑鼠游標蓋著圖示。</summary>
+        public bool WithCursor { get; init; }
+
+        /// <summary>收藏視窗：連續幾次看到的圖示和記下的不一樣。</summary>
+        public int DifferentViews { get; set; }
+
         /// <summary>左上角有灰色的「E」（不算在物品數裡；穿上、卸下會變，所以每次看到都更新）。</summary>
         public bool GrayE { get; set; }
         public IconEntry? Entry { get; set; }
@@ -212,6 +218,7 @@ public sealed partial class ScanSession(string character, string place = "")
     }
 
 
+    private const int DifferentViewsToReplace = 3;
     private readonly Dictionary<int, int> _emptyViews = [];
 
     /// <summary>直接指定物品數、格數（「收藏數 2/ 2」讀不出來時、或測試用）。</summary>
@@ -258,11 +265,28 @@ public sealed partial class ScanSession(string character, string place = "")
             {
                 continue; // 滑鼠游標蓋住了圖示和數量：這一格維持原來的記錄
             }
-            if (!_slots.TryGetValue(index, out SlotState? state) || !state.Icon.SameAs(slot.Icon))
+            if (_slots.TryGetValue(index, out SlotState? state) && !state.Icon.SameAs(slot.Icon))
             {
-                state = new SlotState(slot.Icon);
+                if (state.WithCursor)
+                {
+                    // 第一次看到時游標蓋著圖示，現在才看到乾淨的：名稱（名稱框讀到的）留著
+                    _slots[index] = state = new SlotState(slot.Icon) { Assigned = state.Assigned };
+                }
+                else if (++state.DifferentViews < DifferentViewsToReplace)
+                {
+                    continue; // 可能是游標正好經過：連續幾次都不一樣才當成換了別的物品
+                }
+                else
+                {
+                    state = null;
+                }
+            }
+            if (state is null)
+            {
+                state = new SlotState(slot.Icon) { WithCursor = slot.Cursor };
                 _slots[index] = state;
             }
+            state.DifferentViews = 0;
             state.Count = slot.Count;
         }
         VisibleIndexes = visible;
@@ -475,6 +499,19 @@ public sealed partial class ScanSession(string character, string place = "")
     /// </summary>
     public bool AssignFromTooltip(int row, IReadOnlyList<int> columns, ItemName name, IconBook book)
     {
+        if (columns is [int only])
+        {
+            // 確定停在這一格：名稱框寫的就是它，不用管圖示對到哪些名稱（很像的圖示可能對錯）
+            int index = (FirstVisibleRow + row) * StorageLayout.Columns + only;
+            if (!_slots.TryGetValue(index, out SlotState? state))
+            {
+                return false;
+            }
+            List<ItemName> names = EntryOf(state, book)?.Names ?? [];
+            string category = names.Select(n => n.Category).Distinct().Count() == 1 ? names[0].Category : "";
+            state.Assigned = names.Find(n => IconBook.SameName(n.Name, name.Name)) ?? (name.Category == "" ? name with { Category = category } : name);
+            return true;
+        }
         List<int> candidates = [];
         foreach (int column in columns)
         {

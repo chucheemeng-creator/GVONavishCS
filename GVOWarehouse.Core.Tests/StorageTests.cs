@@ -1,5 +1,5 @@
 // StorageTests.cs
-// 收藏視窗（船長袋、檔案夾）：找位置、讀格子、記錄、存檔和搜尋。畫面是自己畫的（不放遊戲的截圖）。
+// 收藏視窗（船長袋、檔案夾）：找位置、讀格子、記錄、存檔和搜尋。大部分的畫面是自己畫的；storage-tip-*.png 是實際的截圖（只留視窗右半邊）。
 
 using System;
 using System.Linq;
@@ -137,6 +137,45 @@ public class StorageTests
         StorageView clean = new StorageReader(new CountReader()).Read(Window(8, 0))!;
         bag.ApplyStorage(clean.Bag, null, book);
         Assert.False(bag.Slots(book).Count > 0 && bag.VisibleIndexes.Count == 0);
+    }
+
+    private static StorageView Tip(int n) => new StorageReader(new CountReader()).Read(ScreenTests.Screen($"storage-tip-{n}.png"))!;
+
+    // 滑鼠停在船長袋的第 3、4、6 格：名稱框被推到畫面右邊；第 6 格的游標還蓋住名稱框的上邊
+    [Theory]
+    [InlineData(3, 0, 2, 11)] // 高級上納品（大型船用）
+    [InlineData(4, 0, 3, 10)] // 獻給地方海盜的上納品
+    [InlineData(6, 1, 1, 7)] // 橄欖油烤鮪魚排
+    public void 實際的名稱框_讀得到停在哪一格和整個名稱(int slot, int row, int column, int length)
+    {
+        StorageTooltip tip = Tip(slot).Tooltip!;
+        Assert.NotNull(tip);
+        Assert.False(tip.InFolder);
+        Assert.Equal((row, column), (tip.Row, Assert.Single(tip.Columns)));
+        Assert.Equal(length, tip.Name.Cells.Count);
+    }
+
+    [Fact]
+    public void 圖示對到的名稱裡沒有名稱框寫的_還是以名稱框為準_移開後也留著()
+    {
+        IconBook book = new();
+        StorageView clean = Tip(6);
+        foreach (int i in new[] { 2, 3 })
+        {
+            book.Learn(clean.Bag.Slots[i].Icon, new ItemName("別的寶箱", "消耗物品"));
+            book.Learn(clean.Bag.Slots[i].Icon, new ItemName("另一種寶箱", "消耗物品"));
+        }
+        ScanSession bag = new("朱京", "船長袋");
+        bag.SetCapacity(8, 8);
+        bag.ApplyStorage(Tip(3).Bag, null, book); // 一開始游標就蓋著第 3 格
+        Assert.True(bag.AssignFromTooltip(0, [2], new ItemName("高級上納品（大型船用）", ""), book));
+        bag.ApplyStorage(clean.Bag, null, book); // 移開了
+        Assert.True(bag.AssignFromTooltip(0, [3], new ItemName("獻給地方海盜的上納品", ""), book));
+        bag.ApplyStorage(clean.Bag, null, book);
+        var slots = bag.Slots(book);
+        Assert.Equal(new ItemName("高級上納品（大型船用）", "消耗物品"), slots[2].Name! with { Category = "消耗物品" });
+        Assert.Equal((new ItemName("獻給地方海盜的上納品", "消耗物品"), 200), (slots[3].Name, slots[3].Count));
+        Assert.Equal(20, slots[2].Count);
     }
 
     private static void SetPixel(PixelImage image, int x, int y, byte r, byte g, byte b)

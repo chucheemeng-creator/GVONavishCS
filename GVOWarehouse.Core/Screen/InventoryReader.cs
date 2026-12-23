@@ -439,9 +439,18 @@ public sealed class InventoryReader(CountReader counts)
     private static bool NearColor(PixelImage image, int x, int y, int r, int g, int b, int tolerance)
         => Math.Abs(image.R(x, y) - r) <= tolerance && Math.Abs(image.G(x, y) - g) <= tolerance && Math.Abs(image.B(x, y) - b) <= tolerance;
 
-    // 說明框的邊的亮度：比背景（最亮約 50）亮、比格子的灰框（179）暗
+    // 滑鼠游標大約多寬
+    private const int CursorGap = 24;
+
+    // 說明框上邊的兩條線
+    private static bool IsTopEdge(PixelImage image, int x, int y, int tolerance)
+        => x < image.Width && NearColor(image, x, y, 58, 65, 89, tolerance) && NearColor(image, x, y + 1, 75, 82, 108, tolerance);
+
+    // 說明框的邊的亮度：比背景（最亮約 50）亮、比格子的灰框（179）暗；
+    // 視窗的底色 (56,62,108) 亮度差不多，但是藍很多
     private static bool IsBorderTone(PixelImage image, int x, int y)
-        => Math.Min(image.R(x, y), Math.Min(image.G(x, y), image.B(x, y))) >= 52 && Math.Max(image.R(x, y), Math.Max(image.G(x, y), image.B(x, y))) <= 160;
+        => image.B(x, y) - image.R(x, y) <= 42
+            && Math.Min(image.R(x, y), Math.Min(image.G(x, y), image.B(x, y))) >= 52 && Math.Max(image.R(x, y), Math.Max(image.G(x, y), image.B(x, y))) <= 160;
 
     /// <summary>
     /// 物品欄上的說明框（左、上、右、下，含）；沒有時回傳 null。ox、oy 是第一格灰框的左上角。
@@ -456,13 +465,23 @@ public sealed class InventoryReader(CountReader counts)
             int run = 0;
             for (int x = xStart; x < xEnd; x++)
             {
-                run = NearColor(image, x, y, 58, 65, 89, tolerance) && NearColor(image, x, y + 1, 75, 82, 108, tolerance) ? run + 1 : 0;
+                run = IsTopEdge(image, x, y, tolerance) ? run + 1 : 0;
                 if (run < PopupMinWidth)
                 {
                     continue;
                 }
+                int start = x - run + 1;
+                // 滑鼠游標可能蓋住一段上邊：跳過游標的寬度，接到後面同樣兩條線的地方
+                for (int next = x + 1; next < Math.Min(image.Width, x + CursorGap); next++)
+                {
+                    if (IsTopEdge(image, next, y, tolerance) && IsTopEdge(image, next + 1, y, tolerance) && IsTopEdge(image, next + 2, y, tolerance))
+                    {
+                        x = next + 2;
+                        next = x;
+                    }
+                }
                 // 說明框是半透明的，後面的圖示會透出來，上邊的線斷成好幾段：往兩邊接到邊的顏色（亮度中等）消失為止
-                int right = x, left = x - run + 1;
+                int right = x, left = start;
                 while (right + 1 < image.Width && IsBorderTone(image, right + 1, y))
                 {
                     right++;

@@ -266,7 +266,7 @@ public sealed class GameIcons
     /// <summary>
     /// 格子上的圖示（可能蓋著禁止符號、數量、標記）是遊戲裡哪個圖示；對不到時回傳 null。
     /// 一個圖示有好幾個物品共用時，記錄裡有好幾個名稱。
-    /// 右上角蓋著「不可交易」標記、好幾個圖示只差在被蓋住的地方時分不出來：記錄裡是這些圖示的全部名稱。
+    /// 好幾個圖示只差在被標記蓋住的地方時分不出來：記錄裡是這些圖示的全部名稱。
     /// </summary>
     public IconEntry? Match(IconImage slotIcon)
     {
@@ -286,8 +286,9 @@ public sealed class GameIcons
                 continue;
             }
             int different = slotIcon.CompareWithOverlays(clean);
-            if (different >= 0 && slotIcon.HasBadge)
+            if (different >= 0)
             {
+                // 好幾個圖示可能只差在會被蓋到的地方（例如兩種寶箱）：連那些地方也比，挑最像的；一樣像的就分不出來
                 different = slotIcon.CountDifferences(clean);
                 if (different == bestDifferent)
                 {
@@ -303,10 +304,6 @@ public sealed class GameIcons
                 best = image;
                 bestIcon = clean;
                 bestDifferent = different;
-                if (different == 0 && !slotIcon.HasBadge)
-                {
-                    break;
-                }
             }
         }
         if (best is null || bestIcon is null)
