@@ -257,15 +257,15 @@ public sealed class IconBook
         int bestDifferent = int.MaxValue;
         foreach (IconEntry entry in _entries)
         {
-            int different = slotIcon.CompareWithOverlays(entry.Icon);
-            if (different >= 0 && different < bestDifferent)
+            if (slotIcon.CompareWithOverlays(entry.Icon) < 0)
+            {
+                continue;
+            }
+            int different = slotIcon.CountDifferences(entry.Icon); // 都對得上時挑最像的（見 GameIcons.Match）
+            if (different < bestDifferent)
             {
                 best = entry;
                 bestDifferent = different;
-                if (different == 0)
-                {
-                    break;
-                }
             }
         }
         return best ?? Game?.Match(slotIcon);

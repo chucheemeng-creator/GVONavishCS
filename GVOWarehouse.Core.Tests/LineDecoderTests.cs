@@ -8,6 +8,7 @@ using System.Linq;
 using GVODiscoverySync.Ocr;
 using GVODiscoverySync.Recognition;
 using GVOWarehouse.Recognition;
+using GVOWarehouse.Screen;
 using Xunit;
 
 namespace GVOWarehouse.Tests;
@@ -16,8 +17,8 @@ public class LineDecoderTests
 {
     private const int Count = 65536;
 
-    // 字庫裡只有三個字：半形的「I」（第 4 列左邊 4 點）、半形的「A」（第 8 列 8 點全黑）、全形的「一」（第 9 列 16 點全黑）
-    private static GameFont BuildFont()
+    // 字庫裡只有三個字：半形的「I」（第 4 列左邊 4 點）、半形的「A」（第 8 列 8 點全黑）、全形的「一」（第 9 列 16 點全黑）；兩個半形字可以換成別的字
+    private static GameFont BuildFont(char first = 'I', char second = 'A')
     {
         MemoryStream body = new();
         BinaryWriter writer = new(body);
@@ -30,7 +31,7 @@ public class LineDecoderTests
         }
         for (int i = 0; i < Count; i++)
         {
-            writer.Write((uint)(i == '一' ? one : i == 'I' ? letterI : i == 'A' ? letterA : blank));
+            writer.Write((uint)(i == '一' ? one : i == first ? letterI : i == second ? letterA : blank));
         }
         writer.Write(new byte[64]);
         byte[] oneGlyph = new byte[64];
@@ -86,6 +87,33 @@ public class LineDecoderTests
             }
         }
         return new TextCells(Enumerable.Range(0, cells).Select(_ => new Glyph(new ushort[TextResolver.CellHeight])).ToList(), 0, 0, ink);
+    }
+
+    [Fact]
+    public void 左下角的物品數_沒有對齊格子也讀得出來_不會漏掉第一個字()
+    {
+        // 真的字庫不能放進 repo：用小字庫的字代替數字，只確認起點和「不是數字就不算」
+        GameFont digits = BuildFont('3', '/');
+        TextCells shifted = Shift(Line("IAI", 3), 4);
+        Assert.Equal("3/3", InventoryReader.ReadCapacity(shifted, digits));
+        shifted.Ink[12 * shifted.Width + 6] = true; // 第一個字認不出來：不能只讀後面的
+        Assert.Null(InventoryReader.ReadCapacity(shifted, digits));
+        Assert.Null(InventoryReader.ReadCapacity(Shift(Line("IAI", 3), 4), BuildFont())); // 讀得出來但不是「數字/數字」
+        Assert.Null(InventoryReader.ReadCapacity(shifted, null));
+    }
+
+    // 整行往右移幾個點
+    private static TextCells Shift(TextCells line, int dx)
+    {
+        bool[] ink = new bool[line.Ink.Length];
+        for (int i = 0; i < ink.Length; i++)
+        {
+            if (line.Ink[i])
+            {
+                ink[i + dx] = true;
+            }
+        }
+        return new TextCells(line.Cells, 0, 0, ink);
     }
 
     private static GlyphStore StoreWith(GameFont font)

@@ -324,6 +324,119 @@ public class SessionTests
         Assert.Equal(54, session.Slots(book).Count);
     }
 
+    // 用 full-last-row-bottom.png 的格子，換成別的捲動位置（只看格子的編號，圖示不重要）
+    private static InventoryView Scrolled(int top)
+    {
+        InventoryView v = Read("full-last-row-bottom.png");
+        return new() { Origin = v.Origin, Slots = v.Slots, Thumb = (top, 134) };
+    }
+
+    [Fact]
+    public void 最後一列是滿的_從最上面一列一列捲下來()
+    {
+        // 遊戲寫 39/50，實際 50 格（有些物品不算在物品數裡）
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        int[] tops = [0, 25, 49, 74, 98, 122];
+        for (int row = 0; row < tops.Length; row++)
+        {
+            session.Apply(Scrolled(tops[row]), "39/50", null, book);
+            Assert.Equal(row, session.FirstVisibleRow);
+            Assert.Equal(10, session.TotalRows);
+        }
+        Assert.True(session.IsLastRowSeen);
+        Assert.Equal(50, session.Slots(book).Count);
+        Assert.DoesNotContain(session.Slots(book), s => s.Status == SlotStatus.NotSeen);
+    }
+
+    [Theory]
+    [InlineData("39/50", false)] // 39 ＋ 灰色「E」5 ＋ 船隻所有權證 6 ＝ 50
+    [InlineData("41/50", true)]
+    public void 全部讀完後核對總數(string capacity, bool mismatch)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        session.Apply(Read("gray-e-top.png"), capacity, null, book);
+        session.Apply(Read("full-last-row-bottom.png"), capacity, null, book);
+        Assert.Null(session.CountMismatch(book)); // 還有沒名稱的格子：還不核對
+        for (int i = 0; i < 50; i++)
+        {
+            session.SetName(i, i >= 44 ? new ItemName("船隻所有權證", "船隻所有權證") : new ItemName($"物品{i}", "消耗物品"), book);
+        }
+        Assert.True(session.IsComplete(book));
+        Assert.Equal(mismatch ? (52, 50) : null, session.CountMismatch(book));
+    }
+
+    [Fact]
+    public void 共用圖示的物品灰框深一點_點一下也知道是哪一個()
+    {
+        IconBook book = new();
+        InventoryView view = Read("darker-frame.png");
+        ItemName tool = new("名匠的變更製作道具", "消耗物品");
+        book.Learn(view.PanelIcon!, new ItemName("針線用具", "消耗物品"));
+        book.Learn(view.PanelIcon!, tool);
+        ScanSession session = new("朱億");
+        session.Apply(view, "41/51", tool, book);
+        SlotInfo slot = session.Slots(book)[21];
+        Assert.Equal((tool, 62, SlotStatus.Done), (slot.Name, slot.Count, slot.Status));
+    }
+
+    [Fact]
+    public void 右上角有不可交易標記的物品_點一下就知道名稱()
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        ItemName secret = new("名匠的秘傳", "消耗物品");
+        session.Apply(Read("no-trade-badge.png"), "39/50", secret, book);
+        SlotInfo slot = session.Slots(book)[37];
+        Assert.Equal(37, session.SelectedIndex);
+        Assert.Equal(secret, slot.Name);
+        Assert.Equal(40, slot.Count);
+        Assert.Equal(SlotStatus.Done, slot.Status);
+    }
+
+    [Theory]
+    [InlineData(57, 199, null)]   // 拉桿量得太長：算成 7 列
+    [InlineData(57, 199, "39/50")]
+    [InlineData(146, 110, null)]  // 量得太短
+    [InlineData(-1, 0, null)]     // 沒看到拉桿
+    public void 打開時就在最下面_第一次量錯拉桿_後來會更正(int top, int length, string? capacity)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        InventoryView v = Scrolled(122);
+        InventoryView wrong = new() { Origin = v.Origin, Slots = v.Slots, Thumb = top < 0 ? null : (top, length) };
+        session.Apply(wrong, null, null, book);
+        for (int i = 0; i < 3; i++)
+        {
+            session.Apply(v, capacity, null, book);
+        }
+        Assert.Equal(10, session.TotalRows);
+        var slots = session.Slots(book);
+        Assert.Equal(50, slots.Count);
+        // 沒有從最上面捲下來：前面 25 格還沒看過
+        Assert.All(slots.Take(25), s => Assert.Equal(SlotStatus.NotSeen, s.Status));
+        Assert.DoesNotContain(slots.Skip(25), s => s.Status == SlotStatus.NotSeen);
+    }
+
+    [Theory]
+    [InlineData(0, 165, null)]    // 8 列
+    [InlineData(3, 162, null)]    // 頂端沒量到，看起來像捲到中間
+    [InlineData(3, 162, "39/50")]
+    public void 打開時在最上面_第一次量錯拉桿_後來會更正(int top, int length, string? capacity)
+    {
+        IconBook book = new();
+        ScanSession session = new("朱千");
+        InventoryView v = Scrolled(0);
+        session.Apply(new() { Origin = v.Origin, Slots = v.Slots, Thumb = (top, length) }, null, null, book);
+        for (int i = 0; i < 3; i++)
+        {
+            session.Apply(new() { Origin = v.Origin, Slots = v.Slots, Thumb = (0, 135) }, capacity, null, book);
+        }
+        Assert.Equal((46, 50), session.EstimatedSlots);
+        Assert.Equal(46, session.Slots(book).Count);
+    }
+
     [Fact]
     public void 文字辨識多讀的符號_不會讓同一個圖示變成兩個名稱()
     {

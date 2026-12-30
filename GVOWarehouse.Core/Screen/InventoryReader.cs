@@ -3,7 +3,7 @@
 //
 // 不讀取、不修改遊戲記憶體，也不對遊戲送出按鍵或滑鼠操作；只看畫面。
 //
-// 找視窗的方法：每一格物品外面都有一圈 48 × 48 的灰框，顏色是 (179,179,179)（實測；說明欄的有幾個點是 (178,178,179)），
+// 找視窗的方法：每一格物品外面都有一圈 48 × 48 的灰框，顏色是 (179,179,179)（實測；有些圖示的深一點，例如 (176,176,176)），
 // 說明欄的大圖示外面也是同樣的灰框。先找到所有灰框，再找「說明欄的灰框」和「第一格的灰框」位置剛好對得上的那一組，
 // 就知道整個視窗在哪裡（視窗被拖到別的位置也找得到）。
 // 選取中的那一格，灰框會往右下移 2 個點、外面多一圈青色的光。
@@ -13,7 +13,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using GVODiscoverySync.Ocr;
+using GVODiscoverySync.Recognition;
 using GVOWarehouse.Imaging;
 using GVOWarehouse.Recognition;
 
@@ -25,6 +27,9 @@ public sealed record VisibleSlot(int Row, int Column, bool Selected, IconImage I
     /// <summary>灰框裡面左上角的點（截圖上的座標）。</summary>
     public int IconLeft { get; init; }
     public int IconTop { get; init; }
+
+    /// <summary>滑鼠游標（黃色箭頭）停在這一格上，圖示被蓋住了一部分（收藏視窗用）。</summary>
+    public bool Cursor { get; init; }
 }
 
 /// <summary>讀一次持有物品視窗的結果。</summary>
@@ -75,43 +80,43 @@ public static class InventoryLayout
     public const int PanelIconX = 332, PanelIconY = -32;
     public const int NameX = 384, NameY = -28, NameMaxCells = 12;
     public const int CategoryX = 402, CategoryY = -8, CategoryMaxCells = 11;
-    public const int CapacityX = 250, CapacityY = 279, CapacityMaxCells = 3;
+    public const int CapacityX = 250, CapacityY = 280, CapacityMaxCells = 3;
     public const int ScrollX = 290, TrackTop = 8, TrackBottom = 264;
 
     public const int TrackLength = TrackBottom - TrackTop + 1;
 
     // 拉桿長度 ＝ 軌道長度 × ThumbRowsScale ÷ (總列數 ＋ ThumbRowsOffset)。
-    // 用兩種實測的長度（6 列 → 213～214 個點、10 列 → 134～135 個點）算出來：
+    // 用實測的長度（6 列 → 213～214 個點、10 列 → 134～135 個點）算出來，11 列（123～124 個點）也對得上：
     // 看得到的 5 列在捲軸算起來大約是 5.7 列高（上下有邊），總高度也多 0.84 列。
-    // 只有兩個點，還要更多不同列數的截圖驗證。
+    // 最後一列有幾格不影響長度（49 格和 50 格都是 134 個點）。
     public const double ThumbRowsScale = 5.7;
     public const double ThumbRowsOffset = 0.84;
 
     /// <summary>
     /// 總共有幾列：用捲軸拉桿的長度算（見 ThumbRowsScale）。
-    /// 有些物品不算在物品數裡（船隻所有權證），所以不能只用「44/50」的 44 算；
+    /// 有些物品不算在物品數裡（船隻所有權證、左上角有灰色「E」的），所以不能只用「44/50」的 44 算；
     /// 物品數只用來當下限（至少要放得下這麼多物品）。
-    /// 遊戲的物品最多 50 個、加上船隻所有權證一般不超過 55 個（實測），所以最多 11 列
-    /// （知道格數 capacity 時是「格數加 5」）；拉桿長度差一個點就可能差一列，這個上限能擋掉估計過頭。
+    /// 上限是格數（capacity）加上 ExtraSlots，擋掉估計過頭。
     /// 沒有拉桿（只有一頁）時最多 5 列。
     /// </summary>
     public static int TotalRows((int Top, int Length)? thumb, int? itemCount, int? capacity = null)
     {
-        int fromCount = itemCount is int n && n > 0 ? (n + Columns - 1) / Columns : 0;
+        int fromCount = (Math.Max(itemCount ?? 0, 0) + Columns - 1) / Columns;
         if (thumb is not (int _, int length) || length >= TrackLength - 2)
         {
             return Math.Clamp(fromCount, 1, VisibleRows);
         }
         int maxRows = ((capacity ?? DefaultCapacity) + ExtraSlots + Columns - 1) / Columns;
-        int estimate = Math.Min(RawRows(length), Math.Max(maxRows, fromCount));
-        return Math.Max(estimate, Math.Max(fromCount, VisibleRows + 1));
+        return Math.Max(Math.Min(RawRows(length), maxRows), Math.Max(fromCount, VisibleRows + 1));
     }
 
     /// <summary>遊戲一般的物品格數（實測）。</summary>
     public const int DefaultCapacity = 50;
 
-    /// <summary>不算在物品數裡的物品（船隻所有權證）一般最多有幾個（實測）。</summary>
-    public const int ExtraSlots = 5;
+    /// <summary>
+    /// 不算在物品數裡的物品最多有幾個（實測看過 11 個：遊戲寫 39/50，實際有 50 格，其中 6 個是船隻所有權證、5 個有灰色「E」）。
+    /// </summary>
+    public const int ExtraSlots = 11;
 
     // 只用拉桿長度算的列數（四捨五入）
     private static int RawRows(int length)
@@ -154,6 +159,34 @@ public sealed class InventoryReader(CountReader counts)
 
     // 左下角「44/50」的字
     public static bool LabelInk(PixelImage image, int x, int y) => image.Min(x, y) >= 200;
+
+    /// <summary>
+    /// 用遊戲字庫讀左下角的「44/50」；讀不出來時回傳 null（由介面用文字辨識讀）。
+    /// 都是半形字，起點不在一格的開頭（實測從第 4 個點開始），所以從第一個有筆畫的字開始一點一點試。
+    /// </summary>
+    public static string? ReadCapacity(TextCells? cells, GameFont? font)
+    {
+        if (cells is null || font is null)
+        {
+            return null;
+        }
+        for (int start = 0; start < cells.Width; start++)
+        {
+            if (LineDecoder.DecodeHalfRun(cells, font, start) is string text)
+            {
+                return Regex.IsMatch(text, @"^\d{1,3}/\d{1,3}$") ? text : null;
+            }
+            // 這一直行有筆畫：再往右試會漏掉第一個數字（「39/50」讀成「9/50」）
+            for (int y = 0; y < cells.Height; y++)
+            {
+                if (cells.Ink[y * cells.Width + start])
+                {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
 
     /// <summary>讀持有物品視窗；畫面上沒有持有物品視窗時回傳 null。</summary>
     public InventoryView? Read(PixelImage image)
@@ -276,7 +309,7 @@ public sealed class InventoryReader(CountReader counts)
     private static (int X, int Y)? LocateFromSlots(List<(int X, int Y)> frames, HashSet<(int, int)> set)
     {
         (int X, int Y)? best = null;
-        int bestScore = 2; // 至少要有 3 格
+        int bestScore = 11; // 至少要有 12 格：太少會把別的視窗（收藏）的格子當成持有物品
         HashSet<(int, int)> tried = [];
         foreach ((int x, int y) in frames)
         {
@@ -313,7 +346,7 @@ public sealed class InventoryReader(CountReader counts)
     }
 
     // 所有 48 × 48 的灰框的左上角
-    private static List<(int X, int Y)> FindFrames(PixelImage image)
+    internal static List<(int X, int Y)> FindFrames(PixelImage image)
     {
         List<(int, int)> frames = [];
         int size = InventoryLayout.SlotSize;
@@ -321,7 +354,7 @@ public sealed class InventoryReader(CountReader counts)
         {
             for (int x = 0; x + size <= image.Width; x++)
             {
-                if (IsGray179(image, x, y) && IsFrame(image, x, y))
+                if (IsFrameGray(image, x, y) && IsFrame(image, x, y))
                 {
                     frames.Add((x, y));
                 }
@@ -331,7 +364,7 @@ public sealed class InventoryReader(CountReader counts)
     }
 
     // (x, y) 是不是一個灰框的左上角：四個邊都是灰色（容許幾個點不一樣）
-    private static bool IsFrame(PixelImage image, int x, int y)
+    internal static bool IsFrame(PixelImage image, int x, int y)
     {
         int size = InventoryLayout.SlotSize;
         if (x < 0 || y < 0 || x + size > image.Width || y + size > image.Height)
@@ -339,8 +372,8 @@ public sealed class InventoryReader(CountReader counts)
             return false;
         }
         // 三個角（左上角由呼叫的人看）至少兩個是灰色：很亮的圖示（白色的書）會蓋到一個角
-        int grayCorners = (IsGray179(image, x + size - 1, y) ? 1 : 0) + (IsGray179(image, x, y + size - 1) ? 1 : 0)
-            + (IsGray179(image, x + size - 1, y + size - 1) ? 1 : 0);
+        int grayCorners = (IsFrameGray(image, x + size - 1, y) ? 1 : 0) + (IsFrameGray(image, x, y + size - 1) ? 1 : 0)
+            + (IsFrameGray(image, x + size - 1, y + size - 1) ? 1 : 0);
         if (grayCorners < 2)
         {
             return false;
@@ -348,17 +381,17 @@ public sealed class InventoryReader(CountReader counts)
         int wrong = 0;
         for (int i = 0; i < size; i++)
         {
-            if (!IsGray179(image, x + i, y)) wrong++;
-            if (!IsGray179(image, x + i, y + size - 1)) wrong++;
-            if (!IsGray179(image, x, y + i)) wrong++;
-            if (!IsGray179(image, x + size - 1, y + i)) wrong++;
+            if (!IsFrameGray(image, x + i, y)) wrong++;
+            if (!IsFrameGray(image, x + i, y + size - 1)) wrong++;
+            if (!IsFrameGray(image, x, y + i)) wrong++;
+            if (!IsFrameGray(image, x + size - 1, y + i)) wrong++;
             if (wrong > MaxFrameErrors)
             {
                 return false;
             }
         }
         // 裡面不是灰色（避免一大塊灰色的地方被當成很多個灰框）
-        return !IsGray179(image, x + size / 2, y + 1) || !IsGray179(image, x + 1, y + size / 2);
+        return !IsFrameGray(image, x + size / 2, y + 1) || !IsFrameGray(image, x + 1, y + size / 2);
     }
 
     // 選取中的那一格：框會往右下移 2 個點，而且框的顏色會閃（灰色、黃色 (242,216,0)……），
@@ -392,9 +425,12 @@ public sealed class InventoryReader(CountReader counts)
         return true;
     }
 
-    // 灰框的顏色（說明欄的灰框有的點是 (178,178,179)，容許差一點）
-    private static bool IsGray179(PixelImage image, int x, int y)
-        => Math.Abs(image.R(x, y) - FrameGray) <= 2 && Math.Abs(image.G(x, y) - FrameGray) <= 2 && Math.Abs(image.B(x, y) - FrameGray) <= 2;
+    // 灰框的顏色。灰框是畫在圖示的圖片裡的，有些圖片深一點（「名匠的變更製作道具」是 (176,176,176)，實測），
+    // 所以容許差一些，但一定要是灰色（R、G、B 幾乎一樣）
+    private const int FrameTolerance = 10;
+
+    private static bool IsFrameGray(PixelImage image, int x, int y)
+        => image.IsGray(x, y, 2) && Math.Abs(image.G(x, y) - FrameGray) <= FrameTolerance;
 
     // 說明框的上邊：兩條線（實測每個說明框都一樣）：上面一條 (59,65,93)、下面一條 (75,82,109)，
     // 至少連續 30 個點。在物品欄和它的右下方找（說明框出現在滑鼠的右下方）
@@ -403,30 +439,49 @@ public sealed class InventoryReader(CountReader counts)
     private static bool NearColor(PixelImage image, int x, int y, int r, int g, int b, int tolerance)
         => Math.Abs(image.R(x, y) - r) <= tolerance && Math.Abs(image.G(x, y) - g) <= tolerance && Math.Abs(image.B(x, y) - b) <= tolerance;
 
-    // 說明框的邊的亮度：比背景（最亮約 50）亮、比格子的灰框（179）暗
+    // 滑鼠游標大約多寬
+    private const int CursorGap = 24;
+
+    // 說明框上邊的兩條線
+    private static bool IsTopEdge(PixelImage image, int x, int y, int tolerance)
+        => x < image.Width && NearColor(image, x, y, 58, 65, 89, tolerance) && NearColor(image, x, y + 1, 75, 82, 108, tolerance);
+
+    // 說明框的邊的亮度：比背景（最亮約 50）亮、比格子的灰框（179）暗；
+    // 視窗的底色 (56,62,108) 亮度差不多，但是藍很多
     private static bool IsBorderTone(PixelImage image, int x, int y)
-        => Math.Min(image.R(x, y), Math.Min(image.G(x, y), image.B(x, y))) >= 52 && Math.Max(image.R(x, y), Math.Max(image.G(x, y), image.B(x, y))) <= 160;
+        => image.B(x, y) - image.R(x, y) <= 42
+            && Math.Min(image.R(x, y), Math.Min(image.G(x, y), image.B(x, y))) >= 52 && Math.Max(image.R(x, y), Math.Max(image.G(x, y), image.B(x, y))) <= 160;
 
     /// <summary>
     /// 物品欄上的說明框（左、上、右、下，含）；沒有時回傳 null。ox、oy 是第一格灰框的左上角。
     /// 上邊是兩條線，下邊是一條 (58,64,89) 的線；找不到下邊時（被截掉）當成一直蓋到畫面最下面。
     /// </summary>
-    public static (int Left, int Top, int Right, int Bottom)? FindPopup(PixelImage image, int ox, int oy)
+    public static (int Left, int Top, int Right, int Bottom)? FindPopup(PixelImage image, int ox, int oy, int extraHeight = 0, int tolerance = 6)
     {
-        int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140);
+        int yEnd = Math.Min(image.Height - 1, oy + InventoryLayout.VisibleRows * InventoryLayout.SlotPitch + 140 + extraHeight);
         int xStart = Math.Max(0, ox - 8), xEnd = Math.Min(image.Width, ox + InventoryLayout.Columns * InventoryLayout.SlotPitch + 450);
         for (int y = Math.Max(0, oy - 8); y < yEnd; y++)
         {
             int run = 0;
             for (int x = xStart; x < xEnd; x++)
             {
-                run = NearColor(image, x, y, 58, 65, 89, 6) && NearColor(image, x, y + 1, 75, 82, 108, 6) ? run + 1 : 0;
+                run = IsTopEdge(image, x, y, tolerance) ? run + 1 : 0;
                 if (run < PopupMinWidth)
                 {
                     continue;
                 }
+                int start = x - run + 1;
+                // 滑鼠游標可能蓋住一段上邊：跳過游標的寬度，接到後面同樣兩條線的地方
+                for (int next = x + 1; next < Math.Min(image.Width, x + CursorGap); next++)
+                {
+                    if (IsTopEdge(image, next, y, tolerance) && IsTopEdge(image, next + 1, y, tolerance) && IsTopEdge(image, next + 2, y, tolerance))
+                    {
+                        x = next + 2;
+                        next = x;
+                    }
+                }
                 // 說明框是半透明的，後面的圖示會透出來，上邊的線斷成好幾段：往兩邊接到邊的顏色（亮度中等）消失為止
-                int right = x, left = x - run + 1;
+                int right = x, left = start;
                 while (right + 1 < image.Width && IsBorderTone(image, right + 1, y))
                 {
                     right++;
@@ -441,7 +496,7 @@ public sealed class InventoryReader(CountReader counts)
                     int count = 0;
                     for (int bx = left; bx <= right; bx++)
                     {
-                        if (NearColor(image, bx, by, 58, 64, 89, 10))
+                        if (NearColor(image, bx, by, 58, 64, 89, Math.Max(10, tolerance + 4)))
                         {
                             count++;
                         }
@@ -458,7 +513,7 @@ public sealed class InventoryReader(CountReader counts)
         return null;
     }
 
-    // 捲軸拉桿：軌道那一直行，很亮的一段
+    // 捲軸拉桿：軌道那一直行，很亮的一段。拉桿是偏藍的灰色；停在軌道上的滑鼠游標是黃色的，不能算進去
     private static (int Top, int Length)? ReadThumb(PixelImage image, int ox, int oy)
     {
         int x = ox + InventoryLayout.ScrollX;
@@ -470,7 +525,7 @@ public sealed class InventoryReader(CountReader counts)
             {
                 return null;
             }
-            if (image.Max(x, y) >= 150)
+            if (image.Max(x, y) >= 150 && image.B(x, y) >= image.R(x, y))
             {
                 if (first < 0)
                 {

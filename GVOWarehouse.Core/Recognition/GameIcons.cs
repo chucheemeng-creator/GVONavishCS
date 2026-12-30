@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 
 namespace GVOWarehouse.Recognition;
 
@@ -49,6 +50,7 @@ public sealed class GameIcons
         public int Offset { get; } = offset;
         public int Size { get; } = size;
         public (int R, int G, int B) Signature { get; set; }
+        public (int R, int G, int B) MiddleSignature { get; set; }
         public List<ItemName> Names { get; } = [];
         public IconEntry? Entry { get; set; }
     }
@@ -115,7 +117,9 @@ public sealed class GameIcons
             icons._images.RemoveAll(i => i.Names.Count == 0);
             foreach (Image image in icons._images)
             {
-                image.Signature = (icons.Decode(image) ?? throw new InvalidDataException("圖片解壓縮失敗")).Signature;
+                IconImage icon = icons.Decode(image) ?? throw new InvalidDataException("圖片解壓縮失敗");
+                image.Signature = icon.Signature;
+                image.MiddleSignature = icon.MiddleSignature;
                 icons.NameCount += image.Names.Count;
                 foreach (ItemName name in image.Names)
                 {
@@ -262,16 +266,17 @@ public sealed class GameIcons
     /// <summary>
     /// 格子上的圖示（可能蓋著禁止符號、數量、標記）是遊戲裡哪個圖示；對不到時回傳 null。
     /// 一個圖示有好幾個物品共用時，記錄裡有好幾個名稱。
+    /// 好幾個圖示只差在被標記蓋住的地方時分不出來：記錄裡是這些圖示的全部名稱。
     /// </summary>
     public IconEntry? Match(IconImage slotIcon)
     {
         Image? best = null;
         IconImage? bestIcon = null;
         int bestDifferent = int.MaxValue;
-        (int R, int G, int B) s = slotIcon.Signature;
+        List<Image> ties = [];
         foreach (Image image in _images)
         {
-            if (Math.Abs(s.R - image.Signature.R) > 8 || Math.Abs(s.G - image.Signature.G) > 8 || Math.Abs(s.B - image.Signature.B) > 8)
+            if (!slotIcon.SignatureMatches(image.Signature, image.MiddleSignature))
             {
                 continue;
             }
@@ -281,20 +286,38 @@ public sealed class GameIcons
                 continue;
             }
             int different = slotIcon.CompareWithOverlays(clean);
+            if (different >= 0)
+            {
+                // 好幾個圖示可能只差在會被蓋到的地方（例如兩種寶箱）：連那些地方也比，挑最像的；一樣像的就分不出來
+                different = slotIcon.CountDifferences(clean);
+                if (different == bestDifferent)
+                {
+                    ties.Add(image);
+                }
+                else if (different < bestDifferent)
+                {
+                    ties.Clear();
+                }
+            }
             if (different >= 0 && different < bestDifferent)
             {
                 best = image;
                 bestIcon = clean;
                 bestDifferent = different;
-                if (different == 0)
-                {
-                    break;
-                }
             }
         }
         if (best is null || bestIcon is null)
         {
             return null;
+        }
+        if (ties.Count > 0)
+        {
+            IconEntry shared = new(-1, bestIcon) { FromGame = true };
+            foreach (Image image in ties.Prepend(best))
+            {
+                shared.Names.AddRange(image.Names.Where(n => !shared.Names.Exists(k => k.Name == n.Name)));
+            }
+            return shared;
         }
         if (best.Entry is null)
         {

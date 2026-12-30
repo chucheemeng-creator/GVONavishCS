@@ -5,6 +5,7 @@
 //   - 左下角紅色的「禁止」符號（這個角色不能裝備）
 //   - 右下角的數量（會疊加的物品）
 //   - 左上角的星星、「E」之類的標記
+//   - 右上角的「不可交易」標記（黃色雙箭頭加紅色斜線）：有這個標記時才不比右上角
 // 所以比對的時候，這幾塊不一樣沒關係，其他地方要幾乎完全一樣。
 
 using System;
@@ -37,6 +38,11 @@ public sealed class IconImage
     // 不會被蓋到的點有幾個
     private static readonly int StableCount = Array.FindAll(Overlay, o => !o).Length;
 
+    // 右上角「不可交易」標記蓋到的地方（實測，含半透明的邊）
+    private static readonly (int X0, int Y0, int X1, int Y1) BadgeZone = (29, 1, 44, 16);
+
+    private static readonly int StableCountWithBadge = CountStableWithBadge();
+
     private readonly byte[] _rgb;
 
     public IconImage(byte[] rgb)
@@ -46,14 +52,33 @@ public sealed class IconImage
             throw new ArgumentException("圖示的大小不對");
         }
         _rgb = rgb;
-        Signature = ComputeSignature(rgb);
+        Signature = Average(rgb, 31, 1, Size - 2, 14);
+        MiddleSignature = Average(rgb, 1, 18, Size - 2, 23);
+        HasBadge = FindBadge(rgb);
+        HasGrayE = FindGrayE(rgb);
     }
 
     /// <summary>
-    /// 用來快速篩選的特徵：右上角（不會被蓋到的地方）的平均顏色。
+    /// 用來快速篩選的特徵：右上角（除了「不可交易」標記，不會被蓋到的地方）的平均顏色。
     /// 同一個圖示一定一樣，差很多的就不用一個點一個點比。
     /// </summary>
     public (int R, int G, int B) Signature { get; }
+
+    /// <summary>中間一條（數量、各種標記都蓋不到）的平均顏色：右上角有「不可交易」標記時用這個篩選。</summary>
+    public (int R, int G, int B) MiddleSignature { get; }
+
+    /// <summary>右上角蓋著「不可交易」標記。</summary>
+    public bool HasBadge { get; }
+
+    /// <summary>左上角有灰色的「E」：這一格不算在遊戲左下角的物品數（「39/50」）裡；綠色的「E」有算。</summary>
+    public bool HasGrayE { get; }
+
+    /// <summary>這個（可能蓋著標記的）圖示，特徵和 clean 的特徵夠不夠像；差很多就不用一個點一個點比。</summary>
+    public bool SignatureMatches((int R, int G, int B) cleanSignature, (int R, int G, int B) cleanMiddle)
+        => HasBadge ? Close(MiddleSignature, cleanMiddle) : Close(Signature, cleanSignature);
+
+    private static bool Close((int R, int G, int B) a, (int R, int G, int B) b)
+        => Math.Abs(a.R - b.R) <= 8 && Math.Abs(a.G - b.G) <= 8 && Math.Abs(a.B - b.B) <= 8;
 
     /// <summary>從截圖取一個圖示：left、top 是灰框裡面左上角的點。超出截圖時回傳 null。</summary>
     public static IconImage? From(PixelImage image, int left, int top)
@@ -97,21 +122,71 @@ public sealed class IconImage
     /// </summary>
     public int CompareWithOverlays(IconImage clean)
     {
-        if (Math.Abs(Signature.R - clean.Signature.R) > 8 || Math.Abs(Signature.G - clean.Signature.G) > 8
-            || Math.Abs(Signature.B - clean.Signature.B) > 8)
+        if (!SignatureMatches(clean.Signature, clean.MiddleSignature))
         {
             return -1;
         }
         int different = 0;
-        int limit = StableCount / 50; // 2%
+        int limit = (HasBadge ? StableCountWithBadge : StableCount) / 50; // 2%
         for (int p = 0; p < Size * Size; p++)
         {
-            if (!Overlay[p] && Differs(clean, p) && ++different > limit)
+            if (!Overlay[p] && !(HasBadge && InBadge(p)) && Differs(clean, p) && ++different > limit)
             {
                 return -1;
             }
         }
         return different;
+    }
+
+    /// <summary>
+    /// 連可能被數量、星星蓋到的地方也算，總共有幾個點不一樣（只跳過最外圈和「不可交易」標記）。
+    /// 好幾個圖示都對得上時用這個挑最像的。
+    /// </summary>
+    public int CountDifferences(IconImage clean)
+    {
+        int different = 0;
+        for (int p = 0; p < Size * Size; p++)
+        {
+            if (!Ring[p] && !(HasBadge && InBadge(p)) && Differs(clean, p))
+            {
+                different++;
+            }
+        }
+        return different;
+    }
+
+    private static bool InBadge(int p)
+    {
+        int x = p % Size, y = p / Size;
+        return x >= BadgeZone.X0 && x <= BadgeZone.X1 && y >= BadgeZone.Y0 && y <= BadgeZone.Y1;
+    }
+
+    private static int CountStableWithBadge()
+    {
+        int n = 0;
+        for (int p = 0; p < Size * Size; p++)
+        {
+            if (!Overlay[p] && !InBadge(p))
+            {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // 標記的紅色斜線：從 (31, 3) 往右下一直到 (40, 12)，每個點都是 (255, 72, 0)（實測每一格都一樣）
+    private static bool FindBadge(byte[] rgb)
+    {
+        int red = 0;
+        for (int i = 0; i < 10; i++)
+        {
+            int o = ((3 + i) * Size + 31 + i) * 3;
+            if (rgb[o] >= 235 && Math.Abs(rgb[o + 1] - 72) <= 20 && rgb[o + 2] <= 20)
+            {
+                red++;
+            }
+        }
+        return red >= 9;
     }
 
     private bool Differs(IconImage other, int p)
@@ -148,13 +223,39 @@ public sealed class IconImage
         return overlay;
     }
 
-    private static (int R, int G, int B) ComputeSignature(byte[] rgb)
+    // 灰色的「E」：三橫（第 5、9、13 列）和左邊一直，都是 (204,204,204)（實測每一格都一樣），再左邊兩點是黑邊
+    private static bool FindGrayE(byte[] rgb)
+    {
+        bool Is(int x, int y, int value)
+        {
+            int o = (y * Size + x) * 3;
+            return Math.Abs(rgb[o] - value) <= 6 && Math.Abs(rgb[o + 1] - value) <= 6 && Math.Abs(rgb[o + 2] - value) <= 6;
+        }
+        for (int i = 0; i <= 8; i++)
+        {
+            if (!Is(6, 5 + i, 204) || !Is(4, 5 + i, 0))
+            {
+                return false;
+            }
+        }
+        for (int x = 6; x <= 12; x++)
+        {
+            if (!Is(x, 5, 204) || !Is(x, 9, 204) || !Is(x, 13, 204))
+            {
+                return false;
+            }
+        }
+        return !Is(9, 7, 204) && !Is(9, 11, 204); // 中間是空的（不是一大塊灰色）
+    }
+
+    // 一塊（含邊）的平均顏色
+    private static (int R, int G, int B) Average(byte[] rgb, int x0, int y0, int x1, int y1)
     {
         long r = 0, g = 0, b = 0;
         int n = 0;
-        for (int y = 1; y <= 14; y++)
+        for (int y = y0; y <= y1; y++)
         {
-            for (int x = 31; x < Size - 1; x++)
+            for (int x = x0; x <= x1; x++)
             {
                 int o = (y * Size + x) * 3;
                 r += rgb[o];
