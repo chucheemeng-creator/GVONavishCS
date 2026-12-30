@@ -217,6 +217,9 @@ public sealed class StorageReader(CountReader counts)
     // 名稱那一行字（第一行，前面有個小圖示）：框的左邊往右 29 點、上邊往下 6 點（實測）
     private const int TooltipNameX = 29, TooltipNameY = 6, TooltipNameMaxCells = 20;
 
+    // 名稱框右邊的邊線（含一點空白）
+    private const int TooltipEdge = 4;
+
     // 名稱框在被停著的那一格的正下方：左邊和格子的左邊差不多、上邊比格子的下邊低幾個點
     private static StorageTooltip? ReadTooltip(PixelImage image, int ox, int oy, (int Left, int Top, int Right, int Bottom) popup,
         IReadOnlyList<(int X, int Y)> pointers)
@@ -246,8 +249,13 @@ public sealed class StorageReader(CountReader counts)
                     {
                         columns = NarrowByPointer(ox, fy, columns, pointers) ?? NarrowByCursor(image, ox, fy, columns);
                     }
+                    // 名稱裡有半形字（「…製法2卷」）時寬度不是一格的整數倍：格數要進位，不然最後一個字會被切掉；
+                    // 多出來的寬度超出名稱框，框的邊和外面的背景不算筆畫
+                    int nameWidth = popup.Right - popup.Left - TooltipNameX - TooltipEdge;
+                    int cells = Math.Clamp((nameWidth + Glyph.Width - 1) / Glyph.Width, 1, TooltipNameMaxCells);
                     if (columns.Count > 0
-                        && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, Math.Clamp((popup.Right - popup.Left - TooltipNameX - 4) / Glyph.Width, 1, TooltipNameMaxCells), InventoryReader.PanelInk) is TextCells name)
+                        && TextCells.Read(image, popup.Left + TooltipNameX, popup.Top + TooltipNameY, cells,
+                            (img, x, y) => x < popup.Right - TooltipEdge && InventoryReader.PanelInk(img, x, y)) is TextCells name)
                     {
                         return new StorageTooltip(pane == 1, row, columns, name);
                     }

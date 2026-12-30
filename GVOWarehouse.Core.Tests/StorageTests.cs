@@ -155,6 +155,24 @@ public class StorageTests
         Assert.Equal(length, tip.Name.Cells.Count);
     }
 
+    // 檔案夾右下角的「漢民族的實用護具製法2卷」：有一個半形字，寬度是 11 格半，最後的「卷」不能被切掉
+    [Fact]
+    public void 名稱有半形字_最後一個字不會被切掉()
+    {
+        PixelImage image = ScreenTests.Screen("storage-tip-half.png");
+        (int ox, int oy) = StorageReader.Locate(image)!.Value;
+        (int X, int Y) pointer = (ox + 3 * InventoryLayout.SlotPitch + 20, oy + StorageLayout.FolderOffsetY + InventoryLayout.SlotPitch + 20);
+        StorageTooltip tip = new StorageReader(new CountReader()).Read(image, [pointer, pointer])!.Tooltip!;
+        Assert.True(tip.InFolder);
+        Assert.Equal((1, 3), (tip.Row, Assert.Single(tip.Columns)));
+        Assert.Equal(12, tip.Name.Cells.Count);
+        // 11 格半的最後半格是空白，前面的半格（「卷」的右半）有筆畫
+        int width = tip.Name.Width;
+        bool AnyInk(int from, int to) => Enumerable.Range(0, tip.Name.Ink.Length).Any(i => i % width >= from && i % width < to && tip.Name.Ink[i]);
+        Assert.True(AnyInk(176, 184));
+        Assert.False(AnyInk(184, 192));
+    }
+
     // 程式自己截的畫面上沒有滑鼠游標：把兩張截圖裡停著的那一格互相換成沒有游標的
     private static PixelImage WithoutCursor(int slot)
     {

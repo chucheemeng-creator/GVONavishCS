@@ -53,10 +53,10 @@ public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y, bool[]? 
         {
             return null;
         }
-        width = Math.Min(width, image.Width - left);
+        int visible = Math.Min(width, image.Width - left); // 超出畫面的部分當成空白
         // 最右邊有筆畫的地方決定有幾格
         int right = -1;
-        for (int x = width - 1; x >= 0 && right < 0; x--)
+        for (int x = visible - 1; x >= 0 && right < 0; x--)
         {
             for (int y = 0; y < TextResolver.CellHeight; y++)
             {
@@ -72,17 +72,13 @@ public sealed class TextCells(IReadOnlyList<Glyph> cells, int x, int y, bool[]? 
             return null;
         }
         int count = right / Glyph.Width + 1;
-        if ((count * Glyph.Width) > width)
-        {
-            count = width / Glyph.Width;
-        }
         int total = count * Glyph.Width;
         bool[] dots = new bool[total * TextResolver.CellHeight];
         for (int y = 0; y < TextResolver.CellHeight; y++)
         {
             for (int x = 0; x < total; x++)
             {
-                dots[y * total + x] = ink(image, left + x, top + y);
+                dots[y * total + x] = x < visible && ink(image, left + x, top + y);
             }
         }
         List<Glyph> glyphs = [];
