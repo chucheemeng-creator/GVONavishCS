@@ -32,7 +32,9 @@ public sealed class GameWindow
         {
             return true;
         }
-        WindowHandle = FindWindow(WindowClassName, null);
+        // 不用 FindWindow：它只能比對完整的類別名稱，沙盒（Sandboxie）裡的遊戲會找不到
+        List<IntPtr> all = FindAllGameWindows(WindowClassName);
+        WindowHandle = all.Count > 0 ? all[0] : IntPtr.Zero;
         return WindowHandle != IntPtr.Zero;
     }
 
@@ -55,7 +57,7 @@ public sealed class GameWindow
         // EnumWindows 依前後順序列出所有最上層視窗，第一個就是最前面的
         EnumWindows((hwnd, _) =>
         {
-            if (IsWindowVisible(hwnd) && GetClassName(hwnd) == className)
+            if (IsWindowVisible(hwnd) && IsGameClassName(GetClassName(hwnd), className))
             {
                 result.Add(hwnd);
             }
@@ -66,7 +68,27 @@ public sealed class GameWindow
 
     /// <summary>這個視窗是不是遊戲視窗（比對類別名稱）。</summary>
     public static bool IsGameWindow(IntPtr hwnd, string className = DefaultWindowClassName)
-        => hwnd != IntPtr.Zero && GetClassName(hwnd) == className;
+        => hwnd != IntPtr.Zero && IsGameClassName(GetClassName(hwnd), className);
+
+    /// <summary>
+    /// 視窗類別名稱是不是遊戲的。用 Sandboxie（沙盒）開的遊戲，類別名稱會被改成
+    /// 「Sandbox:沙盒名稱:原本的類別名稱」，也要認得。
+    /// </summary>
+    public static bool IsGameClassName(string actual, string className = DefaultWindowClassName)
+    {
+        if (actual == className)
+        {
+            return true;
+        }
+        const string prefix = "Sandbox:";
+        if (!actual.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        // 沙盒名稱只能用英數字和底線，所以下一個冒號後面就是原本的類別名稱
+        int colon = actual.IndexOf(':', prefix.Length);
+        return colon >= 0 && actual.AsSpan(colon + 1).SequenceEqual(className);
+    }
 
     /// <summary>視窗是否縮到最小（縮到最小時畫面上沒有東西可截）。</summary>
     public static bool IsMinimized(IntPtr hwnd) => IsIconic(hwnd);
@@ -351,9 +373,6 @@ public sealed class GameWindow
         public int Right;
         public int Bottom;
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern IntPtr FindWindow(string lpClassName, string? lpWindowName);
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
